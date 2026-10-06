@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+    <Description>Live and historical scheduled job reports for Optimizely CMS 13, with Monaco and Azure Blob storage.</Description>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Frontend/**;ClientResources/**</DefaultItemExcludes>
+    <CmsModuleStage>$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/cms-module/</CmsModuleStage>
+    <CmsModuleZip>$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/$(MSBuildProjectName).zip</CmsModuleZip>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../DavidHome.Optimizely.JobLogger.Core/DavidHome.Optimizely.JobLogger.Core.csproj" />
+    <ProjectReference Include="../DavidHome.Optimizely.JobLogger.Storage.AzureBlob/DavidHome.Optimizely.JobLogger.Storage.AzureBlob.csproj" />
+    <PackageReference Include="EPiServer.CMS.UI.Core" />
+    <PackageReference Include="EPiServer.CMS.AspNetCore.Mvc" />
+    <Content Remove="module.config" />
+    <None Include="module.config" />
+    <None Include="$(CmsModuleZip)" Pack="true" PackagePath="contentFiles/any/any/modules/_protected/$(MSBuildProjectName)/" />
+    <None Include="buildTransitive/$(MSBuildProjectName).targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+  <Target Name="CreateJobLoggerCmsModule" BeforeTargets="CoreCompile;GenerateNuspec">
+    <Error Condition="!Exists('ClientResources/joblogger.js')" Text="Build the Monaco viewer first: run npm ci and npm run build in $(MSBuildProjectDirectory)/Frontend." />
+    <ItemGroup><JobLoggerClientFiles Include="ClientResources/**/*" /></ItemGroup>
+    <RemoveDir Directories="$(CmsModuleStage)" />
+    <Copy SourceFiles="module.config" DestinationFolder="$(CmsModuleStage)" />
+    <XmlPoke XmlInputPath="$(CmsModuleStage)module.config" Query="/module/@clientResourceRelativePath" Value="$(PackageVersion)" />
+    <Copy SourceFiles="@(JobLoggerClientFiles)" DestinationFiles="@(JobLoggerClientFiles->'$(CmsModuleStage)$(PackageVersion)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(CmsModuleStage)" DestinationFile="$(CmsModuleZip)" Overwrite="true" />
+  </Target>
+  <Target Name="CopyJobLoggerCmsModuleToOutput" AfterTargets="Build">
+    <Copy SourceFiles="$(CmsModuleZip)" DestinationFolder="$(OutDir)modules/_protected/$(MSBuildProjectName)" />
+  </Target>
+</Project>

@@ -1,0 +1,153 @@
+using DavidHome.Optimizely.JobLogger.Contracts;
+using DavidHome.Optimizely.JobLogger.Models;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace DavidHome.Optimizely.JobLogger.Tests;
+
+[TestClass]
+public sealed class ScheduledJobTests
+{
+    [TestMethod]
+    public async Task CompletionPublishesOneLinkAndRendersStatisticsBeforeReleasingThem()
+    {
+        var storage = new TestStorage();
+        await using var services = JobLoggerTests.CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<SuccessfulJob>>();
+        var job = new SuccessfulJob(logger);
+        var statuses = new List<string>();
+        job.StatusChanged += (_, args) => statuses.Add(args.Message);
+        var summary = await Task.Run(job.Execute);
+        Assert.AreEqual(1, statuses.Count);
+        Assert.IsTrue(statuses[0].Contains("View live job logs", StringComparison.Ordinal));
+        Assert.IsTrue(summary.Contains("Processed 5", StringComparison.Ordinal));
+        Assert.IsTrue(summary.Contains("Test: saved", StringComparison.Ordinal));
+        Assert.IsTrue(summary.Contains("<br />Execution:", StringComparison.Ordinal));
+        Assert.IsTrue(summary.Contains("View logs (Test)", StringComparison.Ordinal));
+        Assert.IsNull(logger.Statistics);
+        Assert.AreEqual(JobRunOutcome.Succeeded, storage.Runs[logger.ExecutionId!.Value].Outcome);
+    }
+
+    [TestMethod]
+    public async Task StopCancelsUnderlyingWorkAndDrainsLogsWithAnIndependentStorageToken()
+    {
+        var storage = new TestStorage();
+        await using var services = JobLoggerTests.CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<CancellableJob>>();
+        var job = new CancellableJob(logger);
+        var execution = Task.Run(job.Execute);
+        await job.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        job.Stop();
+        var summary = await execution.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(job.Finished);
+        Assert.IsTrue(summary.Contains("Cancelled", StringComparison.Ordinal));
+        var run = storage.Runs[logger.ExecutionId!.Value];
+        Assert.AreEqual(JobRunOutcome.Cancelled, run.Outcome);
+        Assert.IsTrue(run.StorageResults.All(s => s.Succeeded));
+        Assert.IsNull(logger.Statistics);
+    }
+
+    [TestMethod]
+    public async Task StopBeforeExecutePreventsTheJobBodyFromStarting()
+    {
+        var storage = new TestStorage();
+        await using var services = JobLoggerTests.CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var job = new CancellableJob(scope.ServiceProvider.GetRequiredService<IJobLogger<CancellableJob>>());
+        job.Stop();
+        var summary = await Task.Run(job.Execute);
+        Assert.IsFalse(job.Started.Task.IsCompleted);
+        Assert.IsTrue(summary.Contains("Cancelled", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task GlobalFailureIsLoggedSummarizedAndRethrownSoCmsRecordsFailed()
+    {
+        var storage = new TestStorage();
+        await using var services = JobLoggerTests.CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<CrashingJob>>();
+        var job = new CrashingJob(logger);
+        var exception = await Assert.ThrowsExceptionAsync<JobExecutionException>(() => Task.Run(job.Execute));
+        Assert.IsInstanceOfType<InvalidOperationException>(exception.InnerException);
+        Assert.IsTrue(exception.Message.Contains("Failed", StringComparison.Ordinal));
+        Assert.IsTrue(exception.Message.Contains("Processed 3", StringComparison.Ordinal));
+        var run = storage.Runs[logger.ExecutionId!.Value];
+        Assert.AreEqual(JobRunOutcome.Failed, run.Outcome);
+        Assert.IsTrue(storage.Entries[run.Id].Any(e => e.Exception?.Contains("global crash", StringComparison.Ordinal) == true));
+        Assert.IsNull(logger.Statistics);
+    }
+
+    [TestMethod]
+    public async Task UnrelatedCancellationExceptionIsReportedAsFailure()
+    {
+        var storage = new TestStorage();
+        await using var services = JobLoggerTests.CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<UnexpectedCancellationJob>>();
+        var job = new UnexpectedCancellationJob(logger);
+        await Assert.ThrowsExceptionAsync<JobExecutionException>(() => Task.Run(job.Execute));
+        Assert.AreEqual(JobRunOutcome.Failed, storage.Runs[logger.ExecutionId!.Value].Outcome);
+    }
+
+    [TestMethod]
+    public async Task AThrowingSummaryGetterCannotLoseTheExecutionOrItsStatisticsCleanup()
+    {
+        var storage = new TestStorage();
+        await using var services = JobLoggerTests.CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobLoggerTests.JobA>>();
+        await logger.Execution.BeginAsync(typeof(JobLoggerTests.JobA));
+        logger.Statistics = new BrokenStatistics();
+        logger.SummaryTemplate = "{{Count}}";
+        var run = await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+        Assert.AreEqual(JobRunOutcome.Failed, run.Outcome);
+        Assert.IsTrue(run.Summary!.Contains("Summary rendering failed", StringComparison.Ordinal));
+        Assert.IsNull(logger.Statistics);
+        Assert.AreEqual(JobRunOutcome.Failed, storage.Runs[run.Id].Outcome);
+    }
+
+    private sealed class SuccessfulJob(IJobLogger<SuccessfulJob> logger) : ReportScheduledJobBase<SuccessfulJob>(logger)
+    {
+        protected override Task ExecuteJobAsync(CancellationToken cancellationToken)
+        {
+            Logger.Statistics = new { Count = 5 };
+            Logger.SummaryTemplate = "Processed {{Count}}";
+            Logger.LogInformation("five records imported");
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CancellableJob(IJobLogger<CancellableJob> logger) : ReportScheduledJobBase<CancellableJob>(logger)
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Finished;
+        protected override async Task ExecuteJobAsync(CancellationToken cancellationToken)
+        {
+            Logger.Statistics = new object();
+            Started.SetResult();
+            try { await Task.Delay(Timeout.Infinite, cancellationToken); }
+            finally { Finished = true; }
+        }
+    }
+
+    private sealed class CrashingJob(IJobLogger<CrashingJob> logger) : ReportScheduledJobBase<CrashingJob>(logger)
+    {
+        protected override Task ExecuteJobAsync(CancellationToken cancellationToken)
+        {
+            Logger.Statistics = new { Count = 3 };
+            Logger.SummaryTemplate = "Processed {{Count}}";
+            throw new InvalidOperationException("global crash");
+        }
+    }
+
+    private sealed class UnexpectedCancellationJob(IJobLogger<UnexpectedCancellationJob> logger) : ReportScheduledJobBase<UnexpectedCancellationJob>(logger)
+    {
+        protected override Task ExecuteJobAsync(CancellationToken cancellationToken) => throw new OperationCanceledException("other operation cancelled");
+    }
+
+    private sealed class BrokenStatistics { public int Count => throw new InvalidOperationException("getter failed"); }
+}

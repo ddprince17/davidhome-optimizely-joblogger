@@ -1,0 +1,48 @@
+@model JobLogsViewModel
+@{
+    var bootstrap = new
+    {
+        storages = Model.Storages,
+        storage = Model.Storage,
+        runId = Model.RunId,
+        endpoints = new
+        {
+            list = Url.Action("List", "JobLogs"),
+            stream = Url.Action("Stream", "JobLogs"),
+            download = Url.Action("Download", "JobLogs")
+        }
+    };
+}
+<link rel="stylesheet" href="@Paths.ToClientResource(typeof(JobLogsController), "joblogger.css")" />
+<main class="jl-app" aria-label="Scheduled job logs">
+    <header class="jl-header">
+        <div><p class="jl-eyebrow">SCHEDULED JOBS</p><h1>Job logs</h1><p class="jl-subtitle">Follow an execution or revisit its report.</p></div>
+        <label class="jl-storage">Storage <select id="jl-storage" aria-label="Storage provider"></select></label>
+    </header>
+    <p id="jl-error" class="jl-error" role="alert" hidden></p>
+    <div class="jl-workspace">
+        <aside class="jl-sidebar" aria-label="Job executions">
+            <div class="jl-sidebar-heading"><h2>Executions</h2><button id="jl-refresh" type="button">Refresh</button></div>
+            <p id="jl-empty">Loading executions…</p>
+            <div id="jl-runs" class="jl-runs"></div>
+            <button id="jl-more" type="button" hidden>Load more</button>
+        </aside>
+        <section class="jl-viewer" aria-label="Execution log viewer">
+            <header class="jl-run-heading">
+                <div><h2 id="jl-title">Select an execution</h2><p id="jl-details">Live logs and completed reports appear here.</p></div>
+                <span id="jl-status" class="jl-status">Ready</span>
+            </header>
+            <div class="jl-toolbar">
+                <label>Level <select id="jl-level"><option value="all">All levels</option><option value="Warning">Warning and above</option><option value="Error">Error and above</option></select></label>
+                <label class="jl-follow"><input id="jl-follow" type="checkbox" checked /> Follow output</label>
+                <span id="jl-count">0 entries</span>
+                <a id="jl-download" class="jl-button" hidden>Download logs</a>
+            </div>
+            <p id="jl-truncated" class="jl-note" hidden>Earlier entries are hidden to keep the viewer responsive. Download the logs for the complete output.</p>
+            <div id="jl-editor" class="jl-editor" aria-label="Read-only job log"><div id="jl-editor-loading">Loading log viewer…</div></div>
+            <details id="jl-summary-panel" class="jl-summary-panel" hidden><summary>Execution summary</summary><pre id="jl-summary"></pre></details>
+        </section>
+    </div>
+</main>
+<script id="jl-bootstrap" type="application/json">@Html.Raw(JsonSerializer.Serialize(bootstrap, JobLogJson.Options))</script>
+<script src="@Paths.ToClientResource(typeof(JobLogsController), "joblogger.js")" defer></script>

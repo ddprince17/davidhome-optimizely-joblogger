@@ -1,0 +1,246 @@
+using DavidHome.Optimizely.JobLogger.Contracts;
+using DavidHome.Optimizely.JobLogger.Models;
+using DavidHome.Optimizely.JobLogger.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+[assembly: Parallelize(Workers = 4, Scope = ExecutionScope.MethodLevel)]
+
+namespace DavidHome.Optimizely.JobLogger.Tests;
+
+[TestClass]
+public sealed class JobLoggerTests
+{
+    internal static ServiceProvider CreateServices(params IJobLogStorage[] storages)
+    {
+        var services = new ServiceCollection();
+        services.AddJobLoggerCore(options =>
+        {
+            options.FlushInterval = TimeSpan.FromMilliseconds(5);
+            options.HeartbeatInterval = TimeSpan.FromMilliseconds(20);
+            options.QueueCapacity = 16;
+            options.BatchSize = 8;
+            options.MinimumLevel = LogLevel.Trace;
+        });
+        foreach (var storage in storages) services.AddSingleton(storage);
+        services.AddSingleton<IJobLogUrlProvider, TestUrlProvider>();
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+    }
+
+    [TestMethod]
+    public async Task ScopesSeparateConcurrentRunsOfTheSameJob()
+    {
+        var storage = new TestStorage();
+        await using var services = CreateServices(storage);
+        await using var first = services.CreateAsyncScope();
+        await using var second = services.CreateAsyncScope();
+        var a = first.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        var b = second.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        await Task.WhenAll(a.Execution.BeginAsync(typeof(JobA)), b.Execution.BeginAsync(typeof(JobA)));
+        a.Statistics = new { Count = 10 };
+        b.Statistics = new { Count = 20 };
+        a.SummaryTemplate = b.SummaryTemplate = "Processed {{Count}}";
+        a.LogInformation("first execution");
+        b.LogInformation("second execution");
+        var reports = await Task.WhenAll(a.Execution.CompleteAsync(JobRunOutcome.Succeeded), b.Execution.CompleteAsync(JobRunOutcome.Succeeded));
+        Assert.AreNotEqual(reports[0].Id, reports[1].Id);
+        Assert.IsTrue(reports[0].Summary!.Contains("Processed 10", StringComparison.Ordinal));
+        Assert.IsTrue(reports[1].Summary!.Contains("Processed 20", StringComparison.Ordinal));
+        Assert.IsFalse(storage.Entries[reports[0].Id].Any(e => e.Message == "second execution"));
+        Assert.IsFalse(storage.Entries[reports[1].Id].Any(e => e.Message == "first execution"));
+        Assert.IsNull(a.Statistics);
+        Assert.IsNull(b.Statistics);
+    }
+
+    [TestMethod]
+    public async Task OpenGenericServicesShareTheCallingJobsScopedLogger()
+    {
+        var storage = new TestStorage();
+        var registrations = new ServiceCollection();
+        registrations.AddJobLoggerCore(o => o.FlushInterval = TimeSpan.FromMilliseconds(5));
+        registrations.AddSingleton<IJobLogStorage>(storage);
+        registrations.AddScoped(typeof(ImportService<>));
+        await using var services = registrations.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        var service = scope.ServiceProvider.GetRequiredService<ImportService<JobA>>();
+        Assert.AreSame(logger, service.Logger);
+        await logger.Execution.BeginAsync(typeof(JobA));
+        service.Import();
+        var report = await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+        Assert.IsTrue(storage.Entries[report.Id].Any(e => e.Message == "Imported from shared service"));
+    }
+
+    [TestMethod]
+    public async Task AllProvidersReceiveTheSameOrderedEntries()
+    {
+        var first = new TestStorage("first");
+        var second = new TestStorage("second");
+        await using var services = CreateServices(first, second);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        await logger.Execution.BeginAsync(typeof(JobA));
+        await Task.WhenAll(Enumerable.Range(0, 200).Select(i => Task.Run(() => logger.LogInformation("Item {Index}", i))));
+        var report = await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded, "Done");
+        Assert.AreEqual(202, first.Entries[report.Id].Count);
+        CollectionAssert.AreEqual(first.Entries[report.Id].ToArray(), second.Entries[report.Id].ToArray());
+        CollectionAssert.AreEqual(Enumerable.Range(1, 202).Select(i => (long)i).ToArray(), first.Entries[report.Id].Select(e => e.Sequence).ToArray());
+        Assert.IsTrue(report.StorageResults.All(s => s.Succeeded && s.EntriesWritten == 202));
+        Assert.IsTrue(first.WriteCalls < 202);
+        Assert.IsTrue(report.Summary!.Contains("first: saved 202 entries", StringComparison.Ordinal));
+        Assert.IsTrue(report.Summary.Contains("second: saved 202 entries", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task ProviderFailuresDoNotPreventOtherProvidersFromReceivingLogs()
+    {
+        var good = new TestStorage("good");
+        var bad = new TestStorage("bad") { FailWrite = true };
+        var unavailable = new TestStorage("unavailable") { FailCreate = true };
+        await using var services = CreateServices(good, bad, unavailable);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        await logger.Execution.BeginAsync(typeof(JobA));
+        logger.LogError("important message");
+        var run = await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+        Assert.AreEqual(3, good.Entries[run.Id].Count);
+        Assert.IsTrue(run.StorageResults.Single(s => s.Name == "good").Succeeded);
+        Assert.IsFalse(run.StorageResults.Single(s => s.Name == "bad").Succeeded);
+        Assert.IsTrue(run.Summary!.Contains("bad: FAILED", StringComparison.Ordinal));
+        Assert.IsTrue(run.Summary.Contains("unavailable: FAILED", StringComparison.Ordinal));
+        Assert.AreEqual(run.Summary, good.Runs[run.Id].Summary);
+    }
+
+    [TestMethod]
+    public async Task CompletionFailuresAppearInTheCmsSummaryAndHealthyProviderReports()
+    {
+        var good = new TestStorage("good");
+        var bad = new TestStorage("bad") { FailCompletion = true };
+        await using var services = CreateServices(good, bad);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        await logger.Execution.BeginAsync(typeof(JobA));
+        var run = await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+        Assert.IsTrue(run.Summary!.Contains("bad: FAILED", StringComparison.Ordinal));
+        Assert.AreEqual(run.Summary, good.Runs[run.Id].Summary);
+    }
+
+    [TestMethod]
+    public async Task UnfinishedScopeIsReportedAsInterruptedAndReleasesStatistics()
+    {
+        var storage = new TestStorage();
+        using var services = CreateServices(storage);
+        var scope = services.CreateScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        var run = await logger.Execution.BeginAsync(typeof(JobA));
+        logger.Statistics = new object();
+        logger.LogWarning("unfinished");
+        scope.Dispose(); // CMS uses synchronous scope disposal.
+        Assert.AreEqual(JobRunOutcome.Interrupted, storage.Runs[run.Id].Outcome);
+        Assert.IsNull(logger.Statistics);
+    }
+
+    [TestMethod]
+    public async Task ReusingAnExecutionScopeIsRejected()
+    {
+        await using var services = CreateServices(new TestStorage());
+        await using var scope = services.CreateAsyncScope();
+        var execution = scope.ServiceProvider.GetRequiredService<IJobExecution>();
+        await execution.BeginAsync(typeof(JobA));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => execution.BeginAsync(typeof(JobB)));
+        await execution.CompleteAsync(JobRunOutcome.Succeeded);
+    }
+
+    [TestMethod]
+    public async Task MissingOrDuplicateProviderRegistrationsFailClearly()
+    {
+        await using var noStorage = CreateServices();
+        await using var empty = noStorage.CreateAsyncScope();
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => empty.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA)));
+        await using var duplicates = CreateServices(new TestStorage("same"), new TestStorage("same"));
+        await using var duplicateScope = duplicates.CreateAsyncScope();
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => duplicateScope.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA)));
+    }
+
+    [TestMethod]
+    public async Task MicrosoftLoggerReceivesOriginalStateFormatterExceptionAndScope()
+    {
+        var storage = new TestStorage();
+        var forwarded = new CapturingLogger<JobA>();
+        var registrations = new ServiceCollection();
+        registrations.AddJobLoggerCore(o => o.FlushInterval = TimeSpan.FromMilliseconds(5));
+        registrations.AddSingleton<IJobLogStorage>(storage);
+        registrations.AddSingleton<ILogger<JobA>>(forwarded);
+        await using var services = registrations.BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        await logger.Execution.BeginAsync(typeof(JobA));
+        var state = new object();
+        var failure = new InvalidOperationException("failure");
+        Func<object, Exception?, string> formatter = (_, _) => "formatted message";
+        var eventId = new EventId(42, "Import");
+        using (logger.BeginScope("scope value"))
+        {
+            await Task.Yield();
+            logger.Log(LogLevel.Error, eventId, state, failure, formatter);
+        }
+        var report = await logger.Execution.CompleteAsync(JobRunOutcome.Failed);
+        Assert.AreSame(state, forwarded.State);
+        Assert.AreSame(failure, forwarded.Exception);
+        Assert.AreSame(formatter, forwarded.Formatter);
+        Assert.AreEqual(eventId, forwarded.EventId);
+        Assert.IsTrue(forwarded.ScopeDisposed);
+        var captured = storage.Entries[report.Id].Single(e => e.EventId == 42);
+        Assert.AreEqual("formatted message", captured.Message);
+        CollectionAssert.AreEqual(new[] { "scope value" }, captured.Scopes.ToArray());
+        Assert.IsTrue(captured.Exception!.Contains("failure", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task ReportLevelsAreIndependentOfMicrosoftLoggerFiltering()
+    {
+        var registrations = new ServiceCollection();
+        var storage = new TestStorage();
+        registrations.AddLogging(builder => builder.SetMinimumLevel(LogLevel.None));
+        registrations.AddJobLoggerCore(o => { o.FlushInterval = TimeSpan.FromMilliseconds(5); o.MinimumLevel = LogLevel.Debug; });
+        registrations.AddSingleton<IJobLogStorage>(storage);
+        await using var services = registrations.BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        Assert.IsFalse(logger.IsEnabled(LogLevel.Debug));
+        await logger.Execution.BeginAsync(typeof(JobA));
+        Assert.IsTrue(logger.IsEnabled(LogLevel.Debug));
+        logger.LogDebug("debug report");
+        logger.LogTrace("filtered trace");
+        var report = await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+        Assert.IsTrue(storage.Entries[report.Id].Any(e => e.Message == "debug report"));
+        Assert.IsFalse(storage.Entries[report.Id].Any(e => e.Message == "filtered trace"));
+    }
+
+    internal sealed class JobA;
+    internal sealed class JobB;
+    internal sealed class ImportService<TJob>(IJobLogger<TJob> logger)
+    {
+        public IJobLogger<TJob> Logger { get; } = logger;
+        public void Import() => Logger.LogInformation("Imported from shared service");
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public object? State;
+        public Exception? Exception;
+        public object? Formatter;
+        public EventId EventId;
+        public bool ScopeDisposed;
+        public bool IsEnabled(LogLevel level) => true;
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => new Callback(() => ScopeDisposed = true);
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        { State = state; EventId = eventId; Exception = exception; Formatter = formatter; }
+        private sealed class Callback(Action callback) : IDisposable { public void Dispose() => callback(); }
+    }
+    internal sealed class TestUrlProvider : IJobLogUrlProvider
+    {
+        public string GetViewerUrl(Guid runId, string storageName) => $"/joblogs/{runId}?storage={storageName}";
+    }
+}

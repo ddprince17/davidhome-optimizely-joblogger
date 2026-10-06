@@ -1,0 +1,23 @@
+{
+  "name": "davidhome-optimizely-joblogger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "webpack --config webpack.config.cjs",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "monaco-editor": "0.57.0"
+  },
+  "overrides": {
+    "dompurify": "3.4.16"
+  },
+  "devDependencies": {
+    "css-loader": "7.1.2",
+    "mini-css-extract-plugin": "2.10.0",
+    "monaco-editor-webpack-plugin": "7.1.1",
+    "webpack": "5.104.1",
+    "webpack-cli": "6.0.1"
+  }
+}

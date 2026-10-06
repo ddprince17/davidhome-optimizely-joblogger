@@ -1,93 +1,219 @@
-# DavidHome ReportLogger
+# DavidHome Optimizely JobLogger
 
+Scheduled job reports for **Optimizely CMS 13 / .NET 10**. A scoped `IJobLogger<TJob>` captures an ordered execution history, forwards ordinary logging calls to Microsoft `ILogger<TJob>`, and writes batches to every registered storage provider. The CMS backoffice includes a read-only Monaco viewer for live and completed executions.
 
+## Install and register
 
-## Getting started
+The solution produces three NuGet packages:
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+| Package | Purpose |
+| --- | --- |
+| `DavidHome.Optimizely.JobLogger` | CMS integration, scheduled job base classes, protected Monaco viewer, and the default Azure provider dependency |
+| `DavidHome.Optimizely.JobLogger.Core` | Logging, execution scopes, templates, models, and storage contracts |
+| `DavidHome.Optimizely.JobLogger.Storage.AzureBlob` | Azure append blob persistence and cross-instance streaming |
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+After registering CMS, add job reporting:
 
-## Add your files
+```csharp
+services.AddDavidHomeJobLogger(options =>
+{
+    options.MinimumLevel = LogLevel.Information;
+    options.FlushInterval = TimeSpan.FromSeconds(1);
+})
+.AddAzureBlobStorage(configuration.GetSection("JobLogger:AzureBlob"));
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+services.AddScoped(typeof(IProductImportService<>), typeof(ProductImportService<>));
 ```
-cd existing_repo
-git remote add origin https://git.davidhome.net/web/davidhome-reportlogger.git
-git branch -M main
-git push -uf origin main
+
+The default provider is supplied with the CMS package, but needs an Azure client configuration. For local development with Azurite:
+
+```json
+{
+  "JobLogger": {
+    "AzureBlob": {
+      "ConnectionString": "UseDevelopmentStorage=true",
+      "ContainerName": "dhjoblogs",
+      "PollInterval": "00:00:01",
+      "StaleRunTimeout": "00:02:00"
+    }
+  }
+}
 ```
 
-## Integrate with your tools
+For production, configure `ServiceUri` instead of `ConnectionString` to use the Azure SDK's default credential chain, including managed identity. Connection strings can also come from environment variables or your secret store. The client is registered through `Microsoft.Extensions.Azure`, following VirtualText's named-client pattern. A `BlobServiceClient` overload supports custom credentials and SDK options:
 
-- [ ] [Set up project integrations](https://git.davidhome.net/web/davidhome-reportlogger/-/settings/integrations)
+```csharp
+services.AddDavidHomeJobLogger()
+    .AddAzureBlobStorage(blobServiceClient, options => options.ContainerName = "joblogs");
+```
 
-## Collaborate with your team
+The container is created privately on first use. The configured identity needs permission to create the container and read/write its blobs. All application instances must use the same provider names and backing storage. Keep the application's existing CMS endpoint mapping (`MapContent` and/or its controller mapping).
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+Grant the **JobLogger / ViewLogs** permission to the CMS roles that should view reports. The **Job logs** menu and the viewer, listing, streaming, and download endpoints enforce that permission and authentication. No Azure credentials or public blob URLs are sent to the browser. The protected CMS module and bundled Monaco assets are included in the package and copied during build/publish.
 
-## Test and Deploy
+## Implement a scheduled job
 
-Use the built-in continuous integration in GitLab.
+```csharp
+using DavidHome.Optimizely.JobLogger;
+using DavidHome.Optimizely.JobLogger.Contracts;
+using EPiServer.Scheduler;
+using Microsoft.Extensions.Logging;
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+[ScheduledJob(DisplayName = "Product import", GUID = "44ca39ab-3b8b-4f62-a220-d5b5d8839127")]
+public sealed class ProductImportJob : ReportScheduledJobBase<ProductImportJob>
+{
+    private readonly IProductImportService<ProductImportJob> _importer;
 
-***
+    public ProductImportJob(
+        IJobLogger<ProductImportJob> logger,
+        IProductImportService<ProductImportJob> importer) : base(logger)
+    {
+        _importer = importer;
+    }
 
-# Editing this README
+    protected override async Task ExecuteJobAsync(CancellationToken cancellationToken)
+    {
+        var statistics = new ImportStatistics();
+        Logger.Statistics = statistics;
+        Logger.SummaryTemplate = "Imported {{Imported}} products.";
+        statistics.Imported = await _importer.ImportAsync(cancellationToken);
+        Logger.LogInformation("Import finished with {Count} products", statistics.Imported);
+    }
+}
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+public sealed class ImportStatistics
+{
+    public int Imported { get; set; }
+}
+```
 
-## Suggestions for a good README
+The base class enables stopping, starts the report, publishes a live-view link **once** through `OnStatusChanged`, runs the job in a cancellable task, drains all log batches, and produces the final summary and storage results. The final CMS history entry includes viewer links for each provider. Unhandled exceptions are recorded and rethrown as `JobExecutionException` with the original inner exception, preserving CMS's failed execution status. Cancellation produces a cancelled report. A failed storage provider is reported explicitly while other providers continue; storage failure alone does not turn completed business work into a failed job.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Pass the cancellation token to I/O and check it in long-running loops. Await all child tasks before returning. `Stop()` and application shutdown signal the token; cancellation remains cooperative, including when using `TaskFactory`. The base class waits for the job body to finish before disposing its scope. It does not leave abandoned work running against disposed scoped services.
 
-## Name
-Choose a self-explaining name for your project.
+### Reusable services
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Services participating in a job's report use the job's generic type:
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```csharp
+public interface IProductImportService<TJob>
+{
+    Task<int> ImportAsync(CancellationToken cancellationToken);
+}
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+public sealed class ProductImportService<TJob>(IJobLogger<TJob> logger)
+    : IProductImportService<TJob>
+{
+    public async Task<int> ImportAsync(CancellationToken cancellationToken)
+    {
+        using var scope = logger.BeginScope("Product import");
+        logger.LogInformation("Importing products");
+        // Your asynchronous work, using cancellationToken.
+        await Task.Delay(10, cancellationToken);
+        return 1;
+    }
+}
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+Another job injects `IProductImportService<AnotherJob>`. Each closed service uses its caller's logger. CMS 13 creates a service scope for each execution; all job loggers resolved in that scope share its report, statistics, and token. Use scoped or transient services for work that consumes `IJobLogger<TJob>`. Avoid singleton jobs/services with scoped loggers. Ordinary `ILogger<T>` registrations remain untouched.
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+The complete, compiled example is in [samples/DavidHome.Optimizely.JobLogger.Examples](samples/DavidHome.Optimizely.JobLogger.Examples).
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+### Statistics and summaries
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Assign a fresh statistics object inside each execution. It is available through `IJobLogger.Statistics` to services in that scope and is released after summary rendering on success, cancellation, failure, or scope cleanup. The consumer controls synchronization if multiple tasks mutate it. The object is never serialized; the resulting summary text is persisted.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+Supported placeholders include `{{Imported}}` and `{{Counts.Errors}}`. Public properties, public fields, string-keyed dictionaries, and `IReadOnlyDictionary<string, object?>` are supported. Values use `ToString()`. Missing or null values become empty text. Names are case-sensitive. Expressions and method calls are not evaluated. A throwing getter produces a failed report and still releases the object.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+Every final summary identifies the outcome, execution ID, and **all** storage providers, with confirmed entry counts or failures. The summary log entry contains the rendered statistics; persisted run metadata contains the full storage report, which is displayed in the viewer's execution summary. Final metadata failures are included in the CMS result and copied to surviving providers when possible. A failed provider may contain a partial history or an older running record.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+## Add storage providers
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+Implement `IJobLogStorage` and register it alongside Azure:
 
-## License
-For open source projects, say how it is licensed.
+```csharp
+services.AddDavidHomeJobLogger()
+    .AddAzureBlobStorage(configuration.GetSection("JobLogger:AzureBlob"))
+    .AddStorage<MyArchiveStorage>();
+```
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+A provider has a unique, stable `Name` and implements:
+
+- `CreateWriterAsync`: create a writer for a fresh execution ID.
+- `GetRunAsync` and `ListRunsAsync`: retrieve persisted reports and paged execution history.
+- `ReadAsync`: yield ordered entries and run events, support a durable reconnect cursor, and optionally follow running executions across application instances.
+
+Each `IJobLogWriter` belongs to one execution. `WriteAsync` must durably commit the entire ordered batch before returning. `UpdateRunAsync` persists periodic heartbeats and the final outcome/summary. Dispose releases resources; log durability must not depend on disposal. Providers must observe the supplied cancellation token, including operation timeouts. They are registered as singletons and must safely support independent executions concurrently. Writers are used sequentially for each run.
+
+To register two Azure destinations, give them different names:
+
+```csharp
+services.AddDavidHomeJobLogger()
+    .AddAzureBlobStorage(configuration.GetSection("JobLogger:Primary"), name: "Primary")
+    .AddAzureBlobStorage(configuration.GetSection("JobLogger:Archive"), name: "Archive");
+```
+
+All providers receive the same ordered entries. The viewer selects a provider rather than combining duplicated histories.
+
+### Azure storage and streaming
+
+Each execution has one append blob (`logs/<execution-id>.ndjson`) and a run metadata blob (`runs/<reverse-sort-key>.json`). Version-7 execution IDs allow paged listings with the newest executions first. Metadata contains the original execution ID. Logs survive application restarts.
+
+A writer batches newline-delimited JSON records and uses append-position conditions. If an append succeeds but its response is lost, a retried append's position mismatch is reconciled by comparing the already committed bytes, avoiding duplicates. Writes use blocks of at most 4 MiB. An append blob permits 50,000 blocks; runs exceeding that service limit are reported as storage failures. There is no log rotation in this version.
+
+The Azure reader polls blob properties and downloads only new byte ranges. It handles records spanning download ranges and resumes from a byte cursor. Azure permits reads while the writer appends; its download streams are finite snapshots, so the provider tails with repeated range requests. The browser receives server-sent events and reconnects using `Last-Event-ID`. No shared application memory or sticky sessions are required. Heartbeats keep quiet jobs alive; stale running records appear as interrupted without claiming that the consumer's arbitrary code was terminated.
+
+Default latency is approximately one flush interval plus one polling interval. Reading does incur Azure transactions, but no per-message CMS database writes. Reverse proxies should allow long-lived SSE requests and avoid response buffering.
+
+Retention defaults to indefinite storage. Configure Azure Storage lifecycle rules for **both** `logs/` append blobs and `runs/` block blobs to enforce your retention policy. Do not expire blobs belonging to active jobs. The browser keeps a limited recent window for responsiveness; downloads include the full persisted output. Unexpected process termination can lose entries still in the queue; the last persisted heartbeat lets viewers identify an interrupted execution.
+
+## Configuration
+
+| Core option | Default |
+| --- | --- |
+| `MinimumLevel` | `Information` |
+| `QueueCapacity` | 10,000 entries |
+| `BatchSize` | 128 entries |
+| `MaxEntryCharacters` | 32,768 per message/exception |
+| `FlushInterval` | 1 second |
+| `HeartbeatInterval` | 15 seconds |
+| `StorageOperationTimeout` | 30 seconds |
+
+The bounded queue applies backpressure when full rather than silently dropping entries. Messages and exception strings exceeding the configured character limit are marked as truncated. Up to 32 textual scopes are recorded. Microsoft logging providers receive the original state, formatter, exception, event ID, and scope; report filtering is independent of the application's Microsoft logger filters. Set `StaleRunTimeout` comfortably above heartbeat and storage operation intervals.
+
+## Other background executions
+
+Reference the Core package and create an explicit service scope for each execution. Resolve the logger and participating services from that scope, call `logger.Execution.BeginAsync(typeof(MyBackgroundTask))`, run the work, and call `CompleteAsync` in your lifecycle handler. `RequestCancellation()` signals the shared token. Disposing an unfinished scope records an interrupted report and releases statistics. Register `IJobLogUrlProvider` if your background work needs viewer links.
+
+## Build and test
+
+Requires the .NET 10 SDK and Node.js/npm. Build the frontend before the solution:
+
+```bash
+cd src/DavidHome.Optimizely.JobLogger/Frontend
+npm ci
+npm test
+npm run build
+cd ../../..
+dotnet restore DavidHome.Optimizely.JobLogger.sln
+dotnet build DavidHome.Optimizely.JobLogger.sln -c Release --no-restore
+dotnet test DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore
+dotnet pack DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore -o artifacts/packages
+```
+
+Azure integration tests are opt-in. Start Azurite's blob service on an unused port, then run:
+
+```bash
+JOBLOGGER_AZURITE_BLOB_PORT=10010 dotnet test DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore
+```
+
+Those tests create and remove uniquely named test containers on the local emulator. They exercise concurrent readers/writers, reconnect cursors, large records across range boundaries, durable pagination, interrupted runs, and lost append responses. Without the environment variable, Azure tests are skipped.
+
+The optional `tests/browser/viewer-smoke.cjs` check uses Playwright and Chrome to test the actual built Monaco viewer against fixture SSE endpoints. Set `JOBLOGGER_PLAYWRIGHT_MODULE` to an installed Playwright module and `JOBLOGGER_CHROME_PATH` to a browser executable, then run `node tests/browser/viewer-smoke.cjs`. It verifies read-only rendering, filtering, reconnect cursors, provider selection, and responsive layout. CMS permission/module integration still requires validation in a configured CMS host.
+
+## References
+
+- [Optimizely scheduled jobs](https://docs.optimizely.com/cms-12/docs/scheduled-jobs): the documented scheduling model; the implementation targets the actual CMS 13 assemblies and uses the CMS 13 `ScheduledJob` attribute.
+- [Azure concurrent blob reads/writes](https://learn.microsoft.com/en-us/azure/storage/blobs/concurrency-manage)
+- [Azure append blocks, limits, and conditional replay](https://learn.microsoft.com/en-us/rest/api/storageservices/append-block)
+- [.NET cooperative cancellation](https://learn.microsoft.com/en-us/dotnet/standard/threading/cancellation-in-managed-threads)

@@ -1,38 +1,9 @@
-# Contributing to davidhome-reportlogger
+# Contributing
 
-Thank you for considering contributing to davidhome-reportlogger! We welcome contributions from everyone. Here are some guidelines to help you get started.
+This repository targets Optimizely CMS 13 and .NET 10. Changes to the logger or execution lifecycle should preserve scope isolation, ordered fan-out, cancellation propagation, statistics cleanup, and the application's ordinary Microsoft logging registrations.
 
-## How to Contribute
+Build the frontend before building the solution. Installation, build, test, packaging, and optional Azurite/browser checks are documented in [README.md](README.md#build-and-test). Keep NuGet and npm lock files in version control and update them when changing dependencies.
 
-1. **Fork the repository**: Click the "Fork" button.
+Custom storage implementations should follow the contracts in the Core project. Persist each batch before acknowledging it, implement durable reconnect cursors, honor cancellation tokens, and support readers on another application instance. Use uniquely named temporary containers for integration tests.
 
-2. **Clone your fork**: Clone your forked repository to your local machine using the following command:
-    ```sh
-    git clone https://example.com/your-username/davidhome-reportlogger.git
-    ```
-
-3. **Create a branch**: Create a new branch for your changes. Use a descriptive name for your branch.
-    ```sh
-    git checkout -b my-feature-branch
-    ```
-
-4. **Make your changes**: Make your changes to the codebase. Ensure your code follows the project's coding standards and includes appropriate tests.
-
-5. **Commit your changes**: Commit your changes with a clear and concise commit message.
-    ```sh
-    git add .
-    git commit -m "Add feature X"
-    ```
-
-6. **Push to your fork**: Push your changes to your forked repository.
-    ```sh
-    git push origin my-feature-branch
-    ```
-
-7. **Create a Merge Request**: Go to the original repository and create a merge request from your forked repository. Provide a clear description of your changes and why they are necessary.
-
-## Code Review Process
-
-- All submissions will be reviewed by the project maintainers.
-- Feedback will be provided, and changes may be requested.
-- Once your changes are approved, they will be merged into the main branch.
+A pull request should describe the behavior change and relevant validation. Avoid including generated frontend assets, build output, credentials, or test containers in commits. The CMS NuGet package includes the generated Monaco assets inside its protected module archive.

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Azure append blob persistence and cross-instance live streaming for job logs.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DavidHome.Optimizely.JobLogger.Core/DavidHome.Optimizely.JobLogger.Core.csproj" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="Microsoft.Extensions.Azure" />
+  </ItemGroup>
+</Project>

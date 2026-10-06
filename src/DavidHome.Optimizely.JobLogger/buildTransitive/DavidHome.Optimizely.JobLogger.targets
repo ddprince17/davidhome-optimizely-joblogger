@@ -1,0 +1,14 @@
+<Project>
+  <Target Name="CopyDavidHomeJobLoggerModule" BeforeTargets="Build;Publish">
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)../contentFiles/any/any/modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip"
+          DestinationFolder="$(MSBuildProjectDirectory)/modules/_protected/DavidHome.Optimizely.JobLogger/" />
+  </Target>
+  <Target Name="PublishDavidHomeJobLoggerModule" BeforeTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(MSBuildThisFileDirectory)../contentFiles/any/any/modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip">
+        <RelativePath>modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>
