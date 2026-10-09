@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 [assembly: Parallelize(Workers = 4, Scope = ExecutionScope.MethodLevel)]
-
 namespace DavidHome.Optimizely.JobLogger.Tests;
 
 [TestClass]
@@ -23,7 +22,11 @@ public sealed class JobLoggerTests
             options.BatchSize = 8;
             options.MinimumLevel = LogLevel.Trace;
         });
-        foreach (var storage in storages) services.AddSingleton(storage);
+        foreach (var storage in storages)
+        {
+            services.AddSingleton(storage);
+        }
+
         services.AddSingleton<IJobLogUrlProvider, TestUrlProvider>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
@@ -38,8 +41,14 @@ public sealed class JobLoggerTests
         var a = first.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
         var b = second.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
         await Task.WhenAll(a.Execution.BeginAsync(typeof(JobA)), b.Execution.BeginAsync(typeof(JobA)));
-        a.Statistics = new { Count = 10 };
-        b.Statistics = new { Count = 20 };
+        a.Statistics = new
+        {
+            Count = 10
+        };
+        b.Statistics = new
+        {
+            Count = 20
+        };
         a.SummaryTemplate = b.SummaryTemplate = "Processed {{Count}}";
         a.LogInformation("first execution");
         b.LogInformation("second execution");
@@ -96,8 +105,14 @@ public sealed class JobLoggerTests
     public async Task ProviderFailuresDoNotPreventOtherProvidersFromReceivingLogs()
     {
         var good = new TestStorage("good");
-        var bad = new TestStorage("bad") { FailWrite = true };
-        var unavailable = new TestStorage("unavailable") { FailCreate = true };
+        var bad = new TestStorage("bad")
+        {
+            FailWrite = true
+        };
+        var unavailable = new TestStorage("unavailable")
+        {
+            FailCreate = true
+        };
         await using var services = CreateServices(good, bad, unavailable);
         await using var scope = services.CreateAsyncScope();
         var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
@@ -116,7 +131,10 @@ public sealed class JobLoggerTests
     public async Task CompletionFailuresAppearInTheCmsSummaryAndHealthyProviderReports()
     {
         var good = new TestStorage("good");
-        var bad = new TestStorage("bad") { FailCompletion = true };
+        var bad = new TestStorage("bad")
+        {
+            FailCompletion = true
+        };
         await using var services = CreateServices(good, bad);
         await using var scope = services.CreateAsyncScope();
         var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
@@ -185,6 +203,7 @@ public sealed class JobLoggerTests
             await Task.Yield();
             logger.Log(LogLevel.Error, eventId, state, failure, formatter);
         }
+
         var report = await logger.Execution.CompleteAsync(JobRunOutcome.Failed);
         Assert.AreSame(state, forwarded.State);
         Assert.AreSame(failure, forwarded.Exception);
@@ -203,7 +222,11 @@ public sealed class JobLoggerTests
         var registrations = new ServiceCollection();
         var storage = new TestStorage();
         registrations.AddLogging(builder => builder.SetMinimumLevel(LogLevel.None));
-        registrations.AddJobLoggerCore(o => { o.FlushInterval = TimeSpan.FromMilliseconds(5); o.MinimumLevel = LogLevel.Debug; });
+        registrations.AddJobLoggerCore(o =>
+        {
+            o.FlushInterval = TimeSpan.FromMilliseconds(5);
+            o.MinimumLevel = LogLevel.Debug;
+        });
         registrations.AddSingleton<IJobLogStorage>(storage);
         await using var services = registrations.BuildServiceProvider();
         await using var scope = services.CreateAsyncScope();
@@ -218,12 +241,22 @@ public sealed class JobLoggerTests
         Assert.IsFalse(storage.Entries[report.Id].Any(e => e.Message == "filtered trace"));
     }
 
-    internal sealed class JobA;
-    internal sealed class JobB;
+    internal sealed class JobA
+    {
+    }
+
+    internal sealed class JobB
+    {
+    }
+
     internal sealed class ImportService<TJob>(IJobLogger<TJob> logger)
     {
         public IJobLogger<TJob> Logger { get; } = logger;
-        public void Import() => Logger.LogInformation("Imported from shared service");
+
+        public void Import()
+        {
+            Logger.LogInformation("Imported from shared service");
+        }
     }
 
     private sealed class CapturingLogger<T> : ILogger<T>
@@ -233,14 +266,39 @@ public sealed class JobLoggerTests
         public object? Formatter;
         public EventId EventId;
         public bool ScopeDisposed;
-        public bool IsEnabled(LogLevel level) => true;
-        public IDisposable BeginScope<TState>(TState state) where TState : notnull => new Callback(() => ScopeDisposed = true);
+        public bool IsEnabled(LogLevel level)
+        {
+            return true;
+        }
+
+        public IDisposable BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            return new Callback(() => ScopeDisposed = true);
+        }
+
         public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        { State = state; EventId = eventId; Exception = exception; Formatter = formatter; }
-        private sealed class Callback(Action callback) : IDisposable { public void Dispose() => callback(); }
+        {
+            State = state;
+            EventId = eventId;
+            Exception = exception;
+            Formatter = formatter;
+        }
+
+        private sealed class Callback(Action callback) : IDisposable
+        {
+            public void Dispose()
+            {
+                callback();
+            }
+        }
     }
+
     internal sealed class TestUrlProvider : IJobLogUrlProvider
     {
-        public string GetViewerUrl(Guid runId, string storageName) => $"/joblogs/{runId}?storage={storageName}";
+        public string GetViewerUrl(Guid runId, string storageName)
+        {
+            return $"/joblogs/{runId}?storage={storageName}";
+        }
     }
 }

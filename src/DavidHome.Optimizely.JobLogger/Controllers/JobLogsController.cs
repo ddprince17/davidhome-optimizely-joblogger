@@ -11,7 +11,9 @@ using Microsoft.Extensions.Logging;
 
 namespace DavidHome.Optimizely.JobLogger.Controllers;
 
-public sealed record JobLogsViewModel(IReadOnlyList<string> Storages, string? Storage, Guid? RunId);
+public sealed record JobLogsViewModel(IReadOnlyList<string> Storages, string? Storage, Guid? RunId)
+{
+}
 
 [Authorize]
 [ViewJobLogs]
@@ -20,16 +22,21 @@ public sealed record JobLogsViewModel(IReadOnlyList<string> Storages, string? St
 public sealed class JobLogsController(IEnumerable<IJobLogStorage> storage, ILogger<JobLogsController> logger) : Controller
 {
     private readonly IJobLogStorage[] _storage = storage.ToArray();
-
     [HttpGet]
-    public IActionResult Index(Guid? id = null, string? storage = null) => View(new JobLogsViewModel(
-        _storage.Select(s => s.Name).ToArray(), storage ?? _storage.FirstOrDefault()?.Name, id));
+    public IActionResult Index(Guid? id = null, string? storage = null)
+    {
+        return View(new JobLogsViewModel(_storage.Select(s => s.Name).ToArray(), storage ?? _storage.FirstOrDefault()?.Name, id));
+    }
 
     [HttpGet]
     public async Task<IActionResult> List(string? storage = null, string? continuationToken = null, CancellationToken cancellationToken = default)
     {
         var provider = FindStorage(storage);
-        if (provider is null) return BadRequest("Unknown storage provider.");
+        if (provider is null)
+        {
+            return BadRequest("Unknown storage provider.");
+        }
+
         var page = await provider.ListRunsAsync(50, continuationToken, cancellationToken);
         return new JsonResult(page, JobLogJson.Options);
     }
@@ -42,7 +49,7 @@ public sealed class JobLogsController(IEnumerable<IJobLogStorage> storage, ILogg
         {
             return BadRequest("Unknown storage provider.");
         }
-        
+
         if (Request.Headers.TryGetValue("Last-Event-ID", out var lastEventId) && !long.TryParse(lastEventId, NumberStyles.None, CultureInfo.InvariantCulture, out position) || position < 0)
         {
             return BadRequest("Invalid stream cursor.");
@@ -64,23 +71,33 @@ public sealed class JobLogsController(IEnumerable<IJobLogStorage> storage, ILogg
             await foreach (var item in provider.ReadAsync(id, position, cancellationToken: cancellationToken))
             {
                 var eventName = item.Entry is not null ? "entry" : item.Run?.Outcome == JobRunOutcome.Running ? "running" : "complete";
-                if (item.Entry is not null) await Response.WriteAsync($"id: {item.Position.ToString(CultureInfo.InvariantCulture)}\n", cancellationToken);
+                if (item.Entry is not null)
+                {
+                    await Response.WriteAsync($"id: {item.Position.ToString(CultureInfo.InvariantCulture)}\n", cancellationToken);
+                }
+
                 var json = item.Entry is not null ? JsonSerializer.Serialize(item.Entry, JobLogJson.Options) : JsonSerializer.Serialize(item.Run, JobLogJson.Options);
                 await Response.WriteAsync($"event: {eventName}\ndata: {json}\n\n", cancellationToken);
                 await Response.Body.FlushAsync(cancellationToken);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
         catch (Exception exception)
         {
             logger.LogError(exception, "Could not stream execution {RunId} from {Storage}.", id, provider.Name);
             if (!cancellationToken.IsCancellationRequested)
             {
-                var json = JsonSerializer.Serialize(new { message = "The log stream is unavailable. Reopen the execution to retry." }, JobLogJson.Options);
+                var json = JsonSerializer.Serialize(new
+                {
+                    message = "The log stream is unavailable. Reopen the execution to retry."
+                }, JobLogJson.Options);
                 await Response.WriteAsync($"event: stream-error\ndata: {json}\n\n", cancellationToken);
                 await Response.Body.FlushAsync(cancellationToken);
             }
         }
+
         return new EmptyResult();
     }
 
@@ -88,8 +105,16 @@ public sealed class JobLogsController(IEnumerable<IJobLogStorage> storage, ILogg
     public async Task<IActionResult> Download(Guid id, string? storage = null, CancellationToken cancellationToken = default)
     {
         var provider = FindStorage(storage);
-        if (provider is null) return BadRequest("Unknown storage provider.");
-        if (await provider.GetRunAsync(id, cancellationToken) is null) return NotFound();
+        if (provider is null)
+        {
+            return BadRequest("Unknown storage provider.");
+        }
+
+        if (await provider.GetRunAsync(id, cancellationToken) is null)
+        {
+            return NotFound();
+        }
+
         Response.ContentType = "text/plain; charset=utf-8";
         Response.Headers.ContentDisposition = $"attachment; filename=\"job-{id:D}.log\"";
         Response.Headers.CacheControl = "no-store";
@@ -98,15 +123,30 @@ public sealed class JobLogsController(IEnumerable<IJobLogStorage> storage, ILogg
             if (item.Entry is { } entry)
             {
                 var line = $"{entry.Timestamp:O} [{entry.Level}] {entry.Category} {entry.Message}\n";
-                if (entry.Scopes.Count > 0) line += $"  Scopes: {string.Join(" => ", entry.Scopes)}\n";
-                if (entry.Exception is not null) line += entry.Exception + "\n";
+                if (entry.Scopes.Count > 0)
+                {
+                    line += $"  Scopes: {string.Join(" => ", entry.Scopes)}\n";
+                }
+
+                if (entry.Exception is not null)
+                {
+                    line += entry.Exception + "\n";
+                }
+
                 await Response.WriteAsync(line, cancellationToken);
             }
-            if (item.Run is { Summary: not null } run) await Response.WriteAsync($"\n{run.Summary}\n", cancellationToken);
+
+            if (item.Run is { Summary: not null } run)
+            {
+                await Response.WriteAsync($"\n{run.Summary}\n", cancellationToken);
+            }
         }
+
         return new EmptyResult();
     }
 
-    private IJobLogStorage? FindStorage(string? name) => name is null ? _storage.FirstOrDefault()
-        : _storage.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    private IJobLogStorage? FindStorage(string? name)
+    {
+        return name is null ? _storage.FirstOrDefault() : _storage.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
 }

@@ -4,6 +4,7 @@ namespace DavidHome.Optimizely.JobLogger;
 
 public sealed class JobLoggerOptions
 {
+    public const string SectionName = "DavidHome:JobLogger";
     public LogLevel MinimumLevel { get; set; } = LogLevel.Information;
     public int QueueCapacity { get; set; } = 10_000;
     public int BatchSize { get; set; } = 128;

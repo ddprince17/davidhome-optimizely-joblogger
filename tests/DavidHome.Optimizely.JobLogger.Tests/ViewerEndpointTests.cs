@@ -33,7 +33,12 @@ public sealed class ViewerEndpointTests
         http.Response.Body = body;
         http.Request.Headers["Last-Event-ID"] = "1";
         var controller = new JobLogsController([storage], NullLogger<JobLogsController>.Instance)
-        { ControllerContext = new ControllerContext { HttpContext = http } };
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = http
+            }
+        };
         await controller.Stream(run.Id, storage.Name);
         var text = Encoding.UTF8.GetString(body.ToArray());
         Assert.IsFalse(text.Contains($"Started {run.DisplayName}", StringComparison.Ordinal));
@@ -50,7 +55,12 @@ public sealed class ViewerEndpointTests
     {
         var http = new DefaultHttpContext();
         var controller = new JobLogsController([new TestStorage()], NullLogger<JobLogsController>.Instance)
-        { ControllerContext = new ControllerContext { HttpContext = http } };
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = http
+            }
+        };
         Assert.IsInstanceOfType<BadRequestObjectResult>(await controller.Stream(Guid.NewGuid(), "missing"));
         http.Request.Headers["Last-Event-ID"] = "bad cursor";
         Assert.IsInstanceOfType<BadRequestObjectResult>(await controller.Stream(Guid.NewGuid(), "Test"));

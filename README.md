@@ -4,47 +4,60 @@ Scheduled job reports for **Optimizely CMS 13 / .NET 10**. A scoped `IJobLogger<
 
 ## Install and register
 
-The solution produces three NuGet packages:
+The solution produces four NuGet packages:
 
 | Package | Purpose |
 | --- | --- |
 | `DavidHome.Optimizely.JobLogger` | CMS integration, scheduled job base classes, protected Monaco viewer, and the default Azure provider dependency |
 | `DavidHome.Optimizely.JobLogger.Core` | Logging, execution scopes, templates, models, and storage contracts |
 | `DavidHome.Optimizely.JobLogger.Storage.AzureBlob` | Azure append blob persistence and cross-instance streaming |
+| `DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights` | Optional Application Insights operation scopes using the application's existing telemetry client |
 
 After registering CMS, add job reporting:
 
 ```csharp
-services.AddDavidHomeJobLogger(options =>
-{
-    options.MinimumLevel = LogLevel.Information;
-    options.FlushInterval = TimeSpan.FromSeconds(1);
-})
-.AddAzureBlobStorage(configuration.GetSection("JobLogger:AzureBlob"));
+services.AddDavidHomeJobLogger(configuration)
+    .AddAzureBlobStorage();
 
 services.AddScoped(typeof(IProductImportService<>), typeof(ProductImportService<>));
 ```
 
-The default provider is supplied with the CMS package, but needs an Azure client configuration. For local development with Azurite:
+Every library option is optional and has a default. No options delegate is required. All settings live under **`DavidHome:JobLogger`**. The parameterless `AddDavidHomeJobLogger()` and `AddJobLoggerCore()` overloads read the application's `IConfiguration` from DI when available; explicitly passing the root configuration also works. Optional delegates override the JSON values.
+
+The default Azure client connects to the local Azurite emulator. Configure a production connection string or service URI in `appsettings.json` or another configuration provider. This complete example shows the defaults; individual properties, sections, or the entire `DavidHome` node can be omitted:
 
 ```json
 {
-  "JobLogger": {
-    "AzureBlob": {
-      "ConnectionString": "UseDevelopmentStorage=true",
-      "ContainerName": "dhjoblogs",
-      "PollInterval": "00:00:01",
-      "StaleRunTimeout": "00:02:00"
+  "DavidHome": {
+    "JobLogger": {
+      "MinimumLevel": "Information",
+      "QueueCapacity": 10000,
+      "BatchSize": 128,
+      "MaxEntryCharacters": 32768,
+      "FlushInterval": "00:00:01",
+      "HeartbeatInterval": "00:00:15",
+      "StorageOperationTimeout": "00:00:30",
+      "AzureBlob": {
+        "ConnectionString": "UseDevelopmentStorage=true",
+        "ContainerName": "dhjoblogs",
+        "PollInterval": "00:00:01",
+        "StaleRunTimeout": "00:02:00"
+      },
+      "ApplicationInsights": {
+        "Enabled": true,
+        "OperationNamePrefix": "Scheduled job: ",
+        "TrackExceptions": true
+      }
     }
   }
 }
 ```
 
-For production, configure `ServiceUri` instead of `ConnectionString` to use the Azure SDK's default credential chain, including managed identity. Connection strings can also come from environment variables or your secret store. The client is registered through `Microsoft.Extensions.Azure`, following VirtualText's named-client pattern. A `BlobServiceClient` overload supports custom credentials and SDK options:
+For production, configure `ServiceUri` to use the Azure SDK's default credential chain, including managed identity. `ServiceUri` defaults to null and takes precedence over `ConnectionString` when present. For example, the environment variable `DavidHome__JobLogger__AzureBlob__ServiceUri` sets that value. The client is registered through `Microsoft.Extensions.Azure`, following VirtualText's named-client pattern. A `BlobServiceClient` overload supports custom credentials and SDK options while still binding the other provider options from JSON:
 
 ```csharp
 services.AddDavidHomeJobLogger()
-    .AddAzureBlobStorage(blobServiceClient, options => options.ContainerName = "joblogs");
+    .AddAzureBlobStorage(blobServiceClient);
 ```
 
 The container is created privately on first use. The configured identity needs permission to create the container and read/write its blobs. All application instances must use the same provider names and backing storage. Keep the application's existing CMS endpoint mapping (`MapContent` and/or its controller mapping).
@@ -133,7 +146,7 @@ Implement `IJobLogStorage` and register it alongside Azure:
 
 ```csharp
 services.AddDavidHomeJobLogger()
-    .AddAzureBlobStorage(configuration.GetSection("JobLogger:AzureBlob"))
+    .AddAzureBlobStorage()
     .AddStorage<MyArchiveStorage>();
 ```
 
@@ -149,11 +162,27 @@ To register two Azure destinations, give them different names:
 
 ```csharp
 services.AddDavidHomeJobLogger()
-    .AddAzureBlobStorage(configuration.GetSection("JobLogger:Primary"), name: "Primary")
-    .AddAzureBlobStorage(configuration.GetSection("JobLogger:Archive"), name: "Archive");
+    .AddAzureBlobStorage(name: "Primary")
+    .AddAzureBlobStorage(name: "Archive");
 ```
 
-All providers receive the same ordered entries. The viewer selects a provider rather than combining duplicated histories.
+Their independent options are read from `DavidHome:JobLogger:AzureBlob:Primary` and `DavidHome:JobLogger:AzureBlob:Archive`. Each destination inherits the option class defaults when properties are omitted. All providers receive the same ordered entries. The viewer selects a provider rather than combining duplicated histories.
+
+## Operation scopes and Application Insights
+
+Install `DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights` when the application already uses Application Insights, then opt into its operation provider:
+
+```csharp
+services.AddDavidHomeJobLogger(configuration)
+    .AddAzureBlobStorage()
+    .AddApplicationInsightsOperations();
+```
+
+The provider reuses the `TelemetryClient` registered by your application's Application Insights SDK. It does not create another client, configure a second telemetry pipeline, or require another connection string. An execution creates a `RequestTelemetry` operation around storage initialization, job work, the log writer, and final report completion. It records duration, success, outcome, execution ID, job type, scheduled job ID, and each storage provider's success. Logs and dependencies emitted through the existing Application Insights pipeline inside that operation share its correlation context, including awaited work and child tasks.
+
+Unhandled job exceptions are explicitly tracked by default. Set `DavidHome:JobLogger:ApplicationInsights:TrackExceptions` to false when your application's logging pipeline already tracks them, to avoid duplicate exception telemetry. `Enabled` defaults to true and `OperationNamePrefix` to `Scheduled job: `. Cancelled and interrupted runs have their own outcomes and are unsuccessful operations; expected cancellation is not tracked as an exception. Telemetry provider failures are logged through the normal logger and cannot override the job's business outcome.
+
+The Core package defines `IJobOperationProvider` and `IJobOperationScope` without an Application Insights dependency. Register your own provider with `AddOperationProvider<MyOperationProvider>()`. Its synchronous `StartOperation(JobRun)` creates the ambient context and returns a scope. `Complete(JobRun, Exception?)` receives the final outcome and original unhandled exception; `Dispose()` closes the operation. Providers are scoped, started in registration order, and completed/disposed in reverse order. Start and stop occur in the same async flow, allowing an implementation based on OpenTelemetry's `ActivitySource` or another operation system. The scheduled-job base class handles this lifecycle automatically.
 
 ### Azure storage and streaming
 
@@ -179,11 +208,47 @@ Retention defaults to indefinite storage. Configure Azure Storage lifecycle rule
 | `HeartbeatInterval` | 15 seconds |
 | `StorageOperationTimeout` | 30 seconds |
 
+| Azure option (`DavidHome:JobLogger:AzureBlob`) | Default |
+| --- | --- |
+| `ConnectionString` | `UseDevelopmentStorage=true` |
+| `ServiceUri` | null; uses the connection string |
+| `ContainerName` | `dhjoblogs` |
+| `PollInterval` | 1 second |
+| `StaleRunTimeout` | 2 minutes |
+
+| Application Insights option (`DavidHome:JobLogger:ApplicationInsights`) | Default |
+| --- | --- |
+| `Enabled` | true |
+| `OperationNamePrefix` | `Scheduled job: ` |
+| `TrackExceptions` | true |
+
 The bounded queue applies backpressure when full rather than silently dropping entries. Messages and exception strings exceeding the configured character limit are marked as truncated. Up to 32 textual scopes are recorded. Microsoft logging providers receive the original state, formatter, exception, event ID, and scope; report filtering is independent of the application's Microsoft logger filters. Set `StaleRunTimeout` comfortably above heartbeat and storage operation intervals.
 
 ## Other background executions
 
-Reference the Core package and create an explicit service scope for each execution. Resolve the logger and participating services from that scope, call `logger.Execution.BeginAsync(typeof(MyBackgroundTask))`, run the work, and call `CompleteAsync` in your lifecycle handler. `RequestCancellation()` signals the shared token. Disposing an unfinished scope records an interrupted report and releases statistics. Register `IJobLogUrlProvider` if your background work needs viewer links.
+Reference the Core package and create an explicit service scope for each execution. Resolve the logger and participating services from that scope, then run work and `CompleteAsync` inside `RunInOperationAsync` to start the execution and use the registered operation providers:
+
+```csharp
+await logger.Execution.RunInOperationAsync(typeof(MyBackgroundTask), async cancellationToken =>
+{
+    try
+    {
+        await worker.RunAsync(cancellationToken);
+        return await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        return await logger.Execution.CompleteAsync(JobRunOutcome.Cancelled);
+    }
+    catch (Exception exception)
+    {
+        await logger.Execution.CompleteAsync(JobRunOutcome.Failed, exception.Message);
+        throw;
+    }
+});
+```
+
+`RequestCancellation()` signals the shared token. Disposing an unfinished scope records an interrupted report and releases statistics. Register `IJobLogUrlProvider` if your background work needs viewer links.
 
 ## Build and test
 
@@ -217,3 +282,4 @@ The optional `tests/browser/viewer-smoke.cjs` check uses Playwright and Chrome t
 - [Azure concurrent blob reads/writes](https://learn.microsoft.com/en-us/azure/storage/blobs/concurrency-manage)
 - [Azure append blocks, limits, and conditional replay](https://learn.microsoft.com/en-us/rest/api/storageservices/append-block)
 - [.NET cooperative cancellation](https://learn.microsoft.com/en-us/dotnet/standard/threading/cancellation-in-managed-threads)
+- [Application Insights custom operations and async correlation](https://learn.microsoft.com/en-us/previous-versions/azure/azure-monitor/app/classic-api#parallel-operations-processing-and-tracking)

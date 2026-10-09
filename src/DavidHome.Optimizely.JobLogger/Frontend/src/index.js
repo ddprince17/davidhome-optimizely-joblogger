@@ -3,7 +3,9 @@ import './style.css';
 import { endpointUrl, formatEntry, includeEntry } from './format.js';
 
 const bootstrapElement = document.getElementById('jl-bootstrap');
-if (bootstrapElement) initialize(JSON.parse(bootstrapElement.textContent)).catch(showError);
+if (bootstrapElement) {
+  initialize(JSON.parse(bootstrapElement.textContent)).catch(showError);
+}
 
 function showError(error) {
   const banner = document.getElementById('jl-error');
@@ -58,11 +60,15 @@ async function initialize(config) {
     }
     pendingOutput = '';
     elements.count.textContent = `${count.toLocaleString()} ${count === 1 ? 'entry' : 'entries'}`;
-    if (elements.follow.checked) editor.revealLine(model.getLineCount());
+    if (elements.follow.checked) {
+      editor.revealLine(model.getLineCount());
+    }
   }
 
   function scheduleFlush() {
-    if (!updateTimer) updateTimer = setTimeout(flush, 100);
+    if (!updateTimer) {
+      updateTimer = setTimeout(flush, 100);
+    }
   }
 
   function updateRun(run) {
@@ -75,7 +81,9 @@ async function initialize(config) {
       elements['summary-panel'].open = run.outcome !== 'Running';
     }
     const card = runs.get(run.id);
-    if (card) card.querySelector('.jl-run-state').textContent = run.outcome;
+    if (card) {
+      card.querySelector('.jl-run-state').textContent = run.outcome;
+    }
   }
 
   function openExecution(id) {
@@ -93,14 +101,20 @@ async function initialize(config) {
     document.getElementById('jl-error').hidden = true;
     elements.download.href = endpointUrl(config.endpoints.download, storage, id);
     elements.download.hidden = false;
-    for (const [key, card] of runs) card.classList.toggle('selected', key === id);
+    for (const [key, card] of runs) {
+      card.classList.toggle('selected', key === id);
+    }
     flush();
     const current = new EventSource(endpointUrl(config.endpoints.stream, storage, id));
     source = current;
     current.addEventListener('entry', event => {
-      if (source !== current) return;
+      if (source !== current) {
+        return;
+      }
       const position = Number(event.lastEventId);
-      if (!Number.isSafeInteger(position) || position <= cursor) return;
+      if (!Number.isSafeInteger(position) || position <= cursor) {
+        return;
+      }
       cursor = position;
       const entry = JSON.parse(event.data);
       records.push(entry);
@@ -110,32 +124,44 @@ async function initialize(config) {
         elements.truncated.hidden = false;
         rebuild = true;
       }
-      if (includeEntry(entry, elements.level.value)) pendingOutput += formatEntry(entry);
+      if (includeEntry(entry, elements.level.value)) {
+        pendingOutput += formatEntry(entry);
+      }
       scheduleFlush();
     });
     current.addEventListener('running', event => {
-      if (source === current) updateRun(JSON.parse(event.data));
+      if (source === current) {
+        updateRun(JSON.parse(event.data));
+      }
     });
     current.addEventListener('complete', event => {
-      if (source !== current) return;
+      if (source !== current) {
+        return;
+      }
       updateRun(JSON.parse(event.data));
       flush();
       current.close();
     });
     current.addEventListener('stream-error', event => {
-      if (source !== current) return;
+      if (source !== current) {
+        return;
+      }
       current.close();
       setStatus('Unavailable');
       showError(JSON.parse(event.data));
     });
     current.onerror = () => {
-      if (source !== current) return;
+      if (source !== current) {
+        return;
+      }
       setStatus(current.readyState === EventSource.CLOSED ? 'Unavailable' : 'Reconnecting');
     };
   }
 
   function addRun(run) {
-    if (runs.has(run.id)) return;
+    if (runs.has(run.id)) {
+      return;
+    }
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'jl-run';
@@ -160,33 +186,64 @@ async function initialize(config) {
     elements.more.disabled = true;
     try {
       const response = await fetch(endpointUrl(config.endpoints.list, storage, null, append ? nextPage : null), { signal: abort.signal });
-      if (!response.ok) throw new Error('Could not load executions. Check your permissions and the selected storage provider.');
+      if (!response.ok) {
+        throw new Error('Could not load executions. Check your permissions and the selected storage provider.');
+      }
       const page = await response.json();
-      if (listAbort !== abort) return;
-      if (!append) { runs.clear(); elements.runs.replaceChildren(); }
+      if (listAbort !== abort) {
+        return;
+      }
+      if (!append) {
+        runs.clear();
+        elements.runs.replaceChildren();
+      }
       page.items.forEach(addRun);
       nextPage = page.continuationToken;
       elements.more.hidden = !nextPage;
       elements.empty.hidden = runs.size > 0;
       elements.empty.textContent = 'No executions recorded yet.';
-    } catch (error) { if (error.name !== 'AbortError') showError(error); }
-    finally { if (listAbort === abort) elements.more.disabled = false; }
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        showError(error);
+      }
+    } finally {
+      if (listAbort === abort) {
+        elements.more.disabled = false;
+      }
+    }
   }
 
   elements.storage.addEventListener('change', () => {
     storage = elements.storage.value;
     loadRuns();
-    if (runId) openExecution(runId);
+    if (runId) {
+      openExecution(runId);
+    }
   });
-  elements.level.addEventListener('change', () => { rebuild = true; flush(); });
-  elements.follow.addEventListener('change', () => { if (elements.follow.checked) editor.revealLine(model.getLineCount()); });
+  elements.level.addEventListener('change', () => {
+    rebuild = true;
+    flush();
+  });
+  elements.follow.addEventListener('change', () => {
+    if (elements.follow.checked) {
+      editor.revealLine(model.getLineCount());
+    }
+  });
   elements.refresh.addEventListener('click', () => loadRuns());
   elements.more.addEventListener('click', () => loadRuns(true));
-  window.addEventListener('pagehide', () => { source?.close(); listAbort?.abort(); clearTimeout(updateTimer); editor.dispose(); model.dispose(); }, { once: true });
+  window.addEventListener('pagehide', () => {
+    source?.close();
+    listAbort?.abort();
+    clearTimeout(updateTimer);
+    editor.dispose();
+    model.dispose();
+  }, { once: true });
   if (!storage) {
     elements.empty.textContent = 'No log storage provider is configured.';
     return;
   }
   await loadRuns();
-  if (runId) openExecution(runId);
+  if (runId) {
+    openExecution(runId);
+  }
 }

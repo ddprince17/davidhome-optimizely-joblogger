@@ -1,11 +1,14 @@
 using DavidHome.Optimizely.JobLogger.Models;
 
 namespace DavidHome.Optimizely.JobLogger.Contracts;
-
 /// <summary>Implementations must support one writer and concurrent readers on different application instances.</summary>
 public interface IJobLogStorage
 {
-    string Name { get; }
+    string Name
+    {
+        get;
+    }
+
     Task<IJobLogWriter> CreateWriterAsync(JobRun run, CancellationToken cancellationToken = default);
     Task<JobRun?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default);
     Task<JobRunPage> ListRunsAsync(int pageSize = 50, string? continuationToken = null, CancellationToken cancellationToken = default);

@@ -18,12 +18,15 @@ public sealed class AzureBlobStorageTests
     private const string DevelopmentKey = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
     private BlobServiceClient _client = null!;
     private string _container = null!;
-
     [TestInitialize]
     public void Initialize()
     {
         var port = Environment.GetEnvironmentVariable("JOBLOGGER_AZURITE_BLOB_PORT");
-        if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set JOBLOGGER_AZURITE_BLOB_PORT to enable Azure Blob integration tests.");
+        if (string.IsNullOrWhiteSpace(port))
+        {
+            Assert.Inconclusive("Set JOBLOGGER_AZURITE_BLOB_PORT to enable Azure Blob integration tests.");
+        }
+
         _client = Client(int.Parse(port!));
         _container = "joblogger-test-" + Guid.NewGuid().ToString("N");
     }
@@ -31,23 +34,46 @@ public sealed class AzureBlobStorageTests
     [TestCleanup]
     public async Task Cleanup()
     {
-        if (_client is not null) await _client.GetBlobContainerClient(_container).DeleteIfExistsAsync();
+        if (_client is not null)
+        {
+            await _client.GetBlobContainerClient(_container).DeleteIfExistsAsync();
+        }
     }
 
-    private static BlobServiceClient Client(int port, BlobClientOptions? options = null) => new(
-        new Uri($"http://127.0.0.1:{port}/devstoreaccount1"), new StorageSharedKeyCredential("devstoreaccount1", DevelopmentKey), options);
+    private static BlobServiceClient Client(int port, BlobClientOptions? options = null)
+    {
+        return new(new Uri($"http://127.0.0.1:{port}/devstoreaccount1"), new StorageSharedKeyCredential("devstoreaccount1", DevelopmentKey), options);
+    }
 
-    private AzureBlobJobLogStorage Storage(string name, TimeProvider? time = null, BlobServiceClient? client = null) => new(name, client ?? _client,
-        new AzureBlobJobLogOptions { ContainerName = _container, PollInterval = TimeSpan.FromMilliseconds(20), StaleRunTimeout = TimeSpan.FromSeconds(10) }, time);
+    private AzureBlobJobLogStorage Storage(string name, TimeProvider? time = null, BlobServiceClient? client = null)
+    {
+        return new(name, client ?? _client, new AzureBlobJobLogOptions { ContainerName = _container, PollInterval = TimeSpan.FromMilliseconds(20), StaleRunTimeout = TimeSpan.FromSeconds(10) }, time);
+    }
 
     private static JobRun Run(DateTimeOffset? started = null)
     {
         var now = started ?? DateTimeOffset.UtcNow;
-        return new JobRun { Id = Guid.CreateVersion7(now), JobType = "ImportJob", DisplayName = "Import", StartedAt = now, LastUpdatedAt = now };
+        return new JobRun
+        {
+            Id = Guid.CreateVersion7(now),
+            JobType = "ImportJob",
+            DisplayName = "Import",
+            StartedAt = now,
+            LastUpdatedAt = now
+        };
     }
 
-    private static JobLogEntry Entry(long sequence, string message) => new()
-    { Sequence = sequence, Timestamp = DateTimeOffset.UtcNow, Level = LogLevel.Information, Category = "ImportJob", Message = message };
+    private static JobLogEntry Entry(long sequence, string message)
+    {
+        return new()
+        {
+            Sequence = sequence,
+            Timestamp = DateTimeOffset.UtcNow,
+            Level = LogLevel.Information,
+            Category = "ImportJob",
+            Message = message
+        };
+    }
 
     [TestMethod]
     public async Task IndependentReadersSeeLiveAppendsAndReopenCompletedRuns()
@@ -65,12 +91,22 @@ public sealed class AzureBlobStorageTests
         await writer.WriteAsync([Entry(2, "second")]);
         var second = await pendingRead;
         Assert.IsTrue(second.Position > first.Position);
-        var completed = run with { Outcome = JobRunOutcome.Succeeded, CompletedAt = DateTimeOffset.UtcNow, Summary = "Imported two records." };
+        var completed = run with
+        {
+            Outcome = JobRunOutcome.Succeeded,
+            CompletedAt = DateTimeOffset.UtcNow,
+            Summary = "Imported two records."
+        };
         await writer.UpdateRunAsync(completed);
         while (await reader.MoveNextAsync())
-            if (reader.Current.Run?.Outcome == JobRunOutcome.Succeeded) break;
-        Assert.AreEqual(JobRunOutcome.Succeeded, reader.Current.Run!.Outcome);
+        {
+            if (reader.Current.Run?.Outcome == JobRunOutcome.Succeeded)
+            {
+                break;
+            }
+        }
 
+        Assert.AreEqual(JobRunOutcome.Succeeded, reader.Current.Run!.Outcome);
         // New provider/client objects simulate a viewer reconnecting after an application restart.
         var reopened = Storage("restarted");
         Assert.AreEqual(completed.Summary, (await reopened.GetRunAsync(run.Id))!.Summary);
@@ -89,7 +125,11 @@ public sealed class AzureBlobStorageTests
         var first = new string('a', 700_000) + " Montréal 🚀";
         var second = new string('b', 700_000) + " 東京";
         await writer.WriteAsync([Entry(1, first), Entry(2, second)]);
-        await writer.UpdateRunAsync(run with { Outcome = JobRunOutcome.Succeeded, CompletedAt = DateTimeOffset.UtcNow });
+        await writer.UpdateRunAsync(run with
+        {
+            Outcome = JobRunOutcome.Succeeded,
+            CompletedAt = DateTimeOffset.UtcNow
+        });
         var entries = (await ReadAll(storage, run.Id)).Where(e => e.Entry is not null).Select(e => e.Entry!).ToArray();
         Assert.AreEqual(2, entries.Length);
         Assert.AreEqual(first, entries[0].Message);
@@ -126,7 +166,10 @@ public sealed class AzureBlobStorageTests
     {
         using var handler = new LostAppendResponseHandler();
         using var http = new HttpClient(handler);
-        var options = new BlobClientOptions { Transport = new HttpClientTransport(http) };
+        var options = new BlobClientOptions
+        {
+            Transport = new HttpClientTransport(http)
+        };
         options.Retry.MaxRetries = 1;
         options.Retry.Delay = TimeSpan.FromMilliseconds(1);
         options.Retry.MaxDelay = TimeSpan.FromMilliseconds(10);
@@ -135,7 +178,11 @@ public sealed class AzureBlobStorageTests
         var run = Run();
         await using var writer = await storage.CreateWriterAsync(run);
         await writer.WriteAsync([Entry(1, "only once")]);
-        await writer.UpdateRunAsync(run with { Outcome = JobRunOutcome.Succeeded, CompletedAt = DateTimeOffset.UtcNow });
+        await writer.UpdateRunAsync(run with
+        {
+            Outcome = JobRunOutcome.Succeeded,
+            CompletedAt = DateTimeOffset.UtcNow
+        });
         Assert.IsTrue(handler.ResponseLost);
         var entries = (await ReadAll(storage, run.Id)).Where(e => e.Entry is not null).ToArray();
         Assert.AreEqual(1, entries.Length);
@@ -144,7 +191,14 @@ public sealed class AzureBlobStorageTests
 
     private static async Task<JobLogStreamEvent> NextEntry(IAsyncEnumerator<JobLogStreamEvent> reader)
     {
-        while (await reader.MoveNextAsync()) if (reader.Current.Entry is not null) return reader.Current;
+        while (await reader.MoveNextAsync())
+        {
+            if (reader.Current.Entry is not null)
+            {
+                return reader.Current;
+            }
+        }
+
         throw new InvalidOperationException("The stream completed without another entry.");
     }
 
@@ -152,26 +206,46 @@ public sealed class AzureBlobStorageTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var events = new List<JobLogStreamEvent>();
-        await foreach (var item in storage.ReadAsync(id, position, follow: false, cancellationToken: timeout.Token)) events.Add(item);
+        await foreach (var item in storage.ReadAsync(id, position, follow: false, cancellationToken: timeout.Token))
+        {
+            events.Add(item);
+        }
+
         return events;
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
+    }
 
     private sealed class LostAppendResponseHandler : DelegatingHandler
     {
         private int _lost;
-        public bool ResponseLost => _lost != 0;
-        public LostAppendResponseHandler() : base(new HttpClientHandler()) { }
+        public bool ResponseLost
+        {
+            get
+            {
+                return _lost != 0;
+            }
+        }
+
+        public LostAppendResponseHandler() : base(new HttpClientHandler())
+        {
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var response = await base.SendAsync(request, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.Created && request.RequestUri!.Query.Contains("comp=appendblock", StringComparison.Ordinal) &&
-                Interlocked.Exchange(ref _lost, 1) == 0)
+            if (response.StatusCode == HttpStatusCode.Created && request.RequestUri!.Query.Contains("comp=appendblock", StringComparison.Ordinal) && Interlocked.Exchange(ref _lost, 1) == 0)
             {
                 response.Dispose();
                 throw new HttpRequestException("The committed append's response was lost.");
             }
+
             return response;
         }
     }

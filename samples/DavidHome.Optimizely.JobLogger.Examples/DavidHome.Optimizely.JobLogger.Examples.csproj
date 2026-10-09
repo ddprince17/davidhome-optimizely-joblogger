@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../src/DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights/DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights.csproj" /></ItemGroup>
 </Project>

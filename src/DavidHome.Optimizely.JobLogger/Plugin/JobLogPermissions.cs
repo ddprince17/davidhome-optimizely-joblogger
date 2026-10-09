@@ -19,9 +19,13 @@ public sealed class ViewJobLogsAttribute : Attribute, IAuthorizationFilter
 {
     public void OnAuthorization(AuthorizationFilterContext context)
     {
-        if (context.HttpContext.User.Identity?.IsAuthenticated != true) context.Result = new ChallengeResult();
-        else if (!context.HttpContext.RequestServices.GetRequiredService<PermissionService>()
-                     .IsPermitted(context.HttpContext.User, JobLogPermissions.ViewLogs))
+        if (context.HttpContext.User.Identity?.IsAuthenticated != true)
+        {
+            context.Result = new ChallengeResult();
+        }
+        else if (!context.HttpContext.RequestServices.GetRequiredService<PermissionService>().IsPermitted(context.HttpContext.User, JobLogPermissions.ViewLogs))
+        {
             context.Result = new ForbidResult();
+        }
     }
 }

@@ -5,19 +5,74 @@ namespace DavidHome.Optimizely.JobLogger.Services;
 
 public sealed class JobLogger<TJob>(ILogger<TJob> logger, JobExecutionContext context) : IJobLogger<TJob>
 {
-    public object? Statistics { get => context.Statistics; set => context.Statistics = value; }
-    public string? SummaryTemplate { get => context.SummaryTemplate; set => context.SummaryTemplate = value; }
-    public Guid? ExecutionId => context.Run?.Id;
-    public CancellationToken CancellationToken => context.CancellationToken;
-    public IJobExecution Execution => context;
+    public object? Statistics
+    {
+        get
+        {
+            return context.Statistics;
+        }
 
-    public bool IsEnabled(LogLevel logLevel) => logger.IsEnabled(logLevel) || context.IsEnabled(logLevel);
+        set
+        {
+            context.Statistics = value;
+        }
+    }
 
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+    public string? SummaryTemplate
+    {
+        get
+        {
+            return context.SummaryTemplate;
+        }
+
+        set
+        {
+            context.SummaryTemplate = value;
+        }
+    }
+
+    public Guid? ExecutionId
+    {
+        get
+        {
+            return context.Run?.Id;
+        }
+    }
+
+    public CancellationToken CancellationToken
+    {
+        get
+        {
+            return context.CancellationToken;
+        }
+    }
+
+    public IJobExecution Execution
+    {
+        get
+        {
+            return context;
+        }
+    }
+
+    public bool IsEnabled(LogLevel logLevel)
+    {
+        return logger.IsEnabled(logLevel) || context.IsEnabled(logLevel);
+    }
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull
     {
         var forwarded = logger.BeginScope(state);
-        try { return new CombinedScope(context.Scopes.Push(state), forwarded); }
-        catch { forwarded?.Dispose(); throw; }
+        try
+        {
+            return new CombinedScope(context.Scopes.Push(state), forwarded);
+        }
+        catch
+        {
+            forwarded?.Dispose();
+            throw;
+        }
     }
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
@@ -26,7 +81,10 @@ public sealed class JobLogger<TJob>(ILogger<TJob> logger, JobExecutionContext co
         // Keep the original state, event ID, formatter, exception, and scopes for Microsoft providers.
         // Capture first so a throwing external logging provider cannot discard the execution report.
         if (context.IsEnabled(logLevel))
+        {
             context.Write(logLevel, typeof(TJob).FullName ?? typeof(TJob).Name, eventId, formatter(state, exception), exception);
+        }
+
         logger.Log(logLevel, eventId, state, exception, formatter);
     }
 
@@ -35,9 +93,19 @@ public sealed class JobLogger<TJob>(ILogger<TJob> logger, JobExecutionContext co
         private int _disposed;
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            try { captured.Dispose(); }
-            finally { forwarded?.Dispose(); }
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                captured.Dispose();
+            }
+            finally
+            {
+                forwarded?.Dispose();
+            }
         }
     }
 }

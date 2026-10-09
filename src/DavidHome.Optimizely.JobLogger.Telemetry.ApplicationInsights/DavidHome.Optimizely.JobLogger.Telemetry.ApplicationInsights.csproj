@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Application Insights operation scopes for scheduled job execution reports.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DavidHome.Optimizely.JobLogger.Core/DavidHome.Optimizely.JobLogger.Core.csproj" />
+    <PackageReference Include="Microsoft.ApplicationInsights" />
+  </ItemGroup>
+</Project>

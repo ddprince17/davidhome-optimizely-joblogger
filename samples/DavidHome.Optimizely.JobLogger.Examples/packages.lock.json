@@ -1289,6 +1289,13 @@
           "Microsoft.Extensions.Azure": "[1.13.1, )"
         }
       },
+      "davidhome.optimizely.joblogger.telemetry.applicationinsights": {
+        "type": "Project",
+        "dependencies": {
+          "DavidHome.Optimizely.JobLogger.Core": "[0.1.0, )",
+          "Microsoft.ApplicationInsights": "[2.23.0, )"
+        }
+      },
       "Azure.Storage.Blobs": {
         "type": "CentralTransitive",
         "requested": "[12.27.0, )",
@@ -1383,6 +1390,12 @@
         "dependencies": {
           "MimeKit": "4.16.0"
         }
+      },
+      "Microsoft.ApplicationInsights": {
+        "type": "CentralTransitive",
+        "requested": "[2.23.0, )",
+        "resolved": "2.23.0",
+        "contentHash": "nWArUZTdU7iqZLycLKWe0TDms48KKGE6pONH2terYNa8REXiqixrMOkf1sk5DHGMaUTqONU2YkS4SAXBhLStgw=="
       },
       "Microsoft.Extensions.Azure": {
         "type": "CentralTransitive",

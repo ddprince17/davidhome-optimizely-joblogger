@@ -114,7 +114,10 @@ public sealed class ScheduledJobTests
     {
         protected override Task ExecuteJobAsync(CancellationToken cancellationToken)
         {
-            Logger.Statistics = new { Count = 5 };
+            Logger.Statistics = new
+            {
+                Count = 5
+            };
             Logger.SummaryTemplate = "Processed {{Count}}";
             Logger.LogInformation("five records imported");
             return Task.CompletedTask;
@@ -124,13 +127,20 @@ public sealed class ScheduledJobTests
     private sealed class CancellableJob(IJobLogger<CancellableJob> logger) : ReportScheduledJobBase<CancellableJob>(logger)
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public bool Finished;
         protected override async Task ExecuteJobAsync(CancellationToken cancellationToken)
         {
             Logger.Statistics = new object();
             Started.SetResult();
-            try { await Task.Delay(Timeout.Infinite, cancellationToken); }
-            finally { Finished = true; }
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            finally
+            {
+                Finished = true;
+            }
         }
     }
 
@@ -138,7 +148,10 @@ public sealed class ScheduledJobTests
     {
         protected override Task ExecuteJobAsync(CancellationToken cancellationToken)
         {
-            Logger.Statistics = new { Count = 3 };
+            Logger.Statistics = new
+            {
+                Count = 3
+            };
             Logger.SummaryTemplate = "Processed {{Count}}";
             throw new InvalidOperationException("global crash");
         }
@@ -146,8 +159,20 @@ public sealed class ScheduledJobTests
 
     private sealed class UnexpectedCancellationJob(IJobLogger<UnexpectedCancellationJob> logger) : ReportScheduledJobBase<UnexpectedCancellationJob>(logger)
     {
-        protected override Task ExecuteJobAsync(CancellationToken cancellationToken) => throw new OperationCanceledException("other operation cancelled");
+        protected override Task ExecuteJobAsync(CancellationToken cancellationToken)
+        {
+            throw new OperationCanceledException("other operation cancelled");
+        }
     }
 
-    private sealed class BrokenStatistics { public int Count => throw new InvalidOperationException("getter failed"); }
+    private sealed class BrokenStatistics
+    {
+        public int Count
+        {
+            get
+            {
+                throw new InvalidOperationException("getter failed");
+            }
+        }
+    }
 }
