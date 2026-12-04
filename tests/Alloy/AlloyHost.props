@@ -17,7 +17,7 @@
     <Using Include="EPiServer.DataAnnotations" />
     <PackageReference Include="EPiServer.CMS" Version="$(CmsVersion)" />
     <PackageReference Include="Wangkanai.Detection" Version="8.7.0" />
-    <Compile Include="../Shared/*.cs" />
+    <Compile Include="../Shared/**/*.cs" />
     <Compile Include="$(AlloySite)/**/*.cs" Exclude="$(AlloySite)/Program.cs;$(AlloySite)/obj/**;$(AlloySite)/bin/**" />
     <Content Include="$(AlloySite)/Views/**/*.cshtml" Link="Views/%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="$(AlloySite)/wwwroot/**/*" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
