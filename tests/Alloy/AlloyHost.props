@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <RootNamespace>Alloy</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <AlloySite Condition="'$(AlloySite)' == ''">$(MSBuildProjectDirectory)/Site</AlloySite>
+    <JobLoggerPackageVersion Condition="'$(JobLoggerPackageVersion)' == ''">0.1.0-alloy.1</JobLoggerPackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="EPiServer" />
+    <Using Include="EPiServer.Core" />
+    <Using Include="EPiServer.DataAbstraction" />
+    <Using Include="EPiServer.DataAnnotations" />
+    <PackageReference Include="EPiServer.CMS" Version="$(CmsVersion)" />
+    <PackageReference Include="Wangkanai.Detection" Version="8.7.0" />
+    <Compile Include="../Shared/*.cs" />
+    <Compile Include="$(AlloySite)/**/*.cs" Exclude="$(AlloySite)/Program.cs;$(AlloySite)/obj/**;$(AlloySite)/bin/**" />
+    <Content Include="$(AlloySite)/Views/**/*.cshtml" Link="Views/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="$(AlloySite)/wwwroot/**/*" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(AlloySite)/App_Data/DefaultSiteContent.episerverdata" Link="App_Data/DefaultSiteContent.episerverdata" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(AlloySite)/appsettings.json" Link="appsettings.json" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(AlloySite)/Resources/Translations/*.xml" Link="Resources/Translations/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="CheckAlloyTemplate" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(AlloySite)/Startup.cs')" Text="Generate the Alloy site with tests/Alloy/run.sh, or set AlloySite to the generated epi-alloy-mvc directory." />
+  </Target>
+</Project>

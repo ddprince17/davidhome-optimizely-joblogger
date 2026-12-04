@@ -1,0 +1,40 @@
+# JobLogger on the Alloy sample site
+
+From the repository root, run both CMS versions and the real Playwright scenarios with:
+
+```bash
+tests/Alloy/run.sh all
+```
+
+Use `tests/Alloy/run.sh 12` or `tests/Alloy/run.sh 13` for one host. A failed build, missing runtime, unavailable database, failed content import, missing scheduled job, or failed browser check exits nonzero. The runner prints a new private temporary log directory containing package, publish, host and browser output. Set `JOBLOGGER_LOGS_PARENT` to an existing directory to retain those logs elsewhere.
+
+| Web project | Target | Alloy generator | CMS package | Local JobLogger adapter |
+| --- | --- | --- | --- | --- |
+| `Cms12/Alloy.Cms12.csproj` | .NET 8 | EPiServer.Templates 1.7.2 | EPiServer.CMS 12.34.7 | DavidHome.Optimizely.JobLogger.CMS12 |
+| `Cms13/Alloy.Cms13.csproj` | .NET 10 | EPiServer.Templates 2.0.1 | EPiServer.CMS 13.0.0 | DavidHome.Optimizely.JobLogger |
+
+Both web projects build the MVC models, controllers, views, assets and localization from the official `dotnet new epi-alloy-mvc --name Alloy` template. The runner checks each template package's SHA-256 and generates it into the project's `Site` directory in a temporary build tree. `AlloyHost.props` also accepts `-p:AlloySite=/path/to/generated/Alloy` for local development. The published website runs the template's own `Startup` and imports its `DefaultSiteContent.episerverdata` on the first request. The shared test bootstrap adds JobLogger, two real Azure Blob providers, and normal ASP.NET Identity users. See the [official CMS 12 Alloy installation instructions](https://docs.optimizely.com/cms-12/docs/installing-optimizely-net-5).
+
+## Local setup
+
+- Use a Linux x86-64 Docker engine capable of running Microsoft's SQL Server Developer image, with sufficient RAM for SQL Server, the CMS and the browsers. The runner starts SQL Server 2022 and Azurite on dynamically assigned loopback ports, with fresh credentials, databases and blob containers. It removes its own containers and volumes on exit. Running the suite accepts the SQL Server Developer image EULA for the disposable development instance.
+- Install a .NET 10 SDK, ASP.NET Core runtimes 8 and 10, Node.js with npm, Bash, Git, curl, OpenSSL and GNU coreutils. `JOBLOGGER_DOTNET` can point to an isolated `dotnet` installation containing both runtimes.
+- Allow access to NuGet.org, the Optimizely NuGet feed, npm, Playwright's browser downloads and Microsoft's container registry. The runner performs the locked browser dependency install and installs Chromium and Firefox. Set `PLAYWRIGHT_BROWSERS_PATH` to reuse a local browser cache. On Linux, install the OS libraries required by the Playwright browsers.
+
+## Testing local package and browser changes
+
+By default the runner archives the current Git commit, builds the Monaco frontend once, and packs Core, Azure Blob storage and the selected CMS adapters into a temporary NuGet feed. It publishes each web host as a NuGet consumer, including `modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip`. Set `JOBLOGGER_SOURCE_REF` to test another local commit and `JOBLOGGER_BROWSER_REF` to use a browser suite from a different local commit.
+
+```bash
+JOBLOGGER_SOURCE_REF=feature/cms12-cms13-github \
+JOBLOGGER_BROWSER_REF=test/joblogger-viewer-browsers \
+tests/Alloy/run.sh all
+```
+
+For packages already built locally, set `JOBLOGGER_FEED` to their absolute directory and `JOBLOGGER_PACKAGE_VERSION` to their common exact version. The feed must contain Core, Storage.AzureBlob and the selected adapter(s). JobLogger package IDs are mapped to that feed. The browser suite runs once per live host with `npm --prefix tests/browser run live -- --url <loopback-url> --cms <major>`.
+
+## Fixture contract
+
+The CMS registers **Alloy inventory audit** and **Alloy failed audit** through its scheduler attribute for each version. The inventory job loads the imported Alloy start page, writes information, warning and error entries, and waits for the browser to create the runner's per-host `JOBLOGGER_RELEASE_FILE`. The file gate makes the live-to-completed transition repeatable. The failed audit throws through the production reporting base class. Both `AzureBlob` and `Archive` write to independent containers in the private emulator.
+
+The runner supplies the two identities and their generated password through `JOBLOGGER_ADMIN_USER`, `JOBLOGGER_DENIED_USER`, `JOBLOGGER_ADMIN_PASSWORD`, `JOBLOGGER_DENIED_PASSWORD` and `JOBLOGGER_PASSWORD`. The admin belongs to WebAdmins, WebEditors and JobLogReaders. The other account belongs to WebEditors. The CMS permission repository grants the production `JobLogger/ViewLogs` permission to JobLogReaders. Both accounts sign in through the site's own CMS login.
