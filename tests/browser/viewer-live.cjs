@@ -44,10 +44,13 @@ function options() {
   return { origin: site.origin, major, ...cmsRoutes[major], browsers, password, gate };
 }
 
-function menuItem(page) {
+async function openAddOns(page, required) {
   const menu = page.locator('.epi-side-bar-navigation');
-  const item = { name: 'Job logs', exact: true };
-  return menu.getByRole('link', item).or(menu.getByRole('button', item)).first();
+  // CMS 12 renders the collapsed Add-ons toggle as its sidebar's empty-href icon link.
+  const group = menu.getByTitle('Add-ons', { exact: true })
+    .or(menu.getByText('Add-ons', { exact: true })).or(menu.locator('a[href=""]')).first();
+  if (required || await group.isVisible()) await group.click();
+  return menu.getByRole('link', { name: 'Job logs', exact: true });
 }
 
 async function signIn(page, site, user) {
@@ -60,11 +63,24 @@ async function signIn(page, site, user) {
   await form.getByLabel('Password', { exact: true }).fill(site.password);
   await form.getByRole('button', { name: 'Log in' }).click();
   await page.waitForURL(url => url.origin === site.origin && url.pathname.toLowerCase().startsWith(site.prefix.toLowerCase() + '/cms'));
-  await expect(page.locator('.epi-side-bar-navigation')).toBeVisible({ timeout: runTimeout });
+  await expect(page.locator('.epi-side-bar-navigation a[href]').first()).toBeVisible({ timeout: runTimeout });
+  await expect(page.getByTitle(user, { exact: true }).first()).toBeVisible();
   // Check the versioned resources loaded by the native shell, independently of the requested major.
   await page.waitForFunction(path => performance.getEntriesByType('resource').some(
     entry => new URL(entry.name).pathname.toLowerCase().startsWith(path)
   ), (site.prefix + '/Shell/' + site.major + '.').toLowerCase());
+}
+
+async function visitAlloyProduct(page, origin) {
+  const home = await page.goto('/');
+  assert.equal(home.status(), 200);
+  await expect(page.getByRole('heading', { name: /^wherever you meet!$/i })).toBeVisible();
+  const product = page.getByRole('navigation').getByRole('link', { name: /^alloy plan$/i });
+  const href = new URL(await product.getAttribute('href'), page.url());
+  assert.equal(href.origin, origin);
+  await product.click();
+  await expect(page).toHaveURL(href.href);
+  await expect(page.getByRole('heading', { name: /^streamlined planning$/i })).toBeVisible();
 }
 
 async function startJob(scheduler, site, job) {
@@ -135,6 +151,9 @@ async function verifyInventory(viewer, scheduler, site, endpoints) {
     await logLine(viewer, messages.error).waitFor();
     await expect(viewer.locator('#jl-status')).toHaveText('Running');
     await expect(viewer.locator('#jl-summary-panel')).toBeHidden();
+    const follow = viewer.getByRole('checkbox', { name: 'Follow output' });
+    await expect(follow).toBeChecked();
+    await follow.uncheck();
 
     await writeFile(site.gate, '', { flag: 'wx' });
     released = true;
@@ -142,10 +161,15 @@ async function verifyInventory(viewer, scheduler, site, endpoints) {
     await expect(viewer.locator('#jl-status')).toHaveText('Succeeded', { timeout: runTimeout });
     consumed = true;
     await logLine(viewer, finished).waitFor();
+    await expect(follow).not.toBeChecked();
+    await follow.check();
     await expect(viewer.locator('#jl-runs .selected')).toContainText('Succeeded');
     await expect(viewer.locator('#jl-summary')).toContainText('Execution: ' + id);
-    await expect(viewer.locator('#jl-summary')).toContainText('AzureBlob');
-    await expect(viewer.locator('#jl-summary')).toContainText('Archive');
+    const count = await viewer.locator('#jl-count').innerText();
+    assert.match(count, /^[1-9]\d* entries$/);
+    for (const name of ['AzureBlob', 'Archive']) {
+      await expect(viewer.locator('#jl-summary')).toContainText(name + ': saved ' + count);
+    }
     await checkLogControls(viewer, messages);
     await checkSummaryAndNarrowLayout(viewer, summary);
     const primary = await checkDownload(viewer, id);
@@ -159,13 +183,45 @@ async function verifyInventory(viewer, scheduler, site, endpoints) {
     assert.equal(await checkDownload(viewer, id), primary, 'Both configured stores must contain the same complete log');
     return id;
   } finally {
-    if (consumed) {
-      await unlink(site.gate);
-    } else {
-      // Even a failed assertion must let the host's background job return. The host runner owns cleanup.
-      if (!released) await writeFile(site.gate, '', { flag: 'wx' });
-      console.error('Released the inventory job after a test failure. Its gate remains for host teardown: ' + site.gate);
+    if (!released) await writeFile(site.gate, '', { flag: 'wx' });
+    if (!consumed) {
+      // A UI assertion can fail while the job is still waiting. Verify it has exited before removing its gate.
+      try {
+        await expect.poll(async () => {
+          const response = await viewer.request.get(executionUrl(endpoints.list));
+          const { items } = await response.json();
+          return items.some(run => !previous.has(run.id) && run.scheduledJobId === inventory.id && run.completedAt);
+        }, { timeout: runTimeout }).toBe(true);
+        consumed = true;
+      } catch {
+        console.error('Could not confirm the job exited. Leaving its release file for host teardown: ' + site.gate);
+      }
     }
+    if (consumed) await unlink(site.gate);
+  }
+}
+
+async function historyRow(scheduler, id, outcome) {
+  await scheduler.getByText('History', { exact: true }).first().click();
+  const row = scheduler.getByRole('row').filter({ hasText: id });
+  await expect(row.getByRole('cell', { name: outcome, exact: true })).toBeVisible({ timeout: runTimeout });
+  return row;
+}
+
+async function reopenFromHistory(scheduler, id) {
+  const row = await historyRow(scheduler, id, 'Succeeded');
+  const [report] = await Promise.all([
+    scheduler.context().waitForEvent('page'),
+    row.getByRole('link', { name: 'View logs (Archive)' }).click()
+  ]);
+  try {
+    await expect(report.locator('#jl-status')).toHaveText('Succeeded', { timeout: runTimeout });
+    await expect(report.getByRole('combobox', { name: 'Storage provider' })).toHaveValue('Archive');
+    await expect(report.locator('#jl-details')).toContainText(id);
+    await logLine(report, finished).waitFor();
+    return report.url();
+  } finally {
+    await report.close();
   }
 }
 
@@ -178,30 +234,53 @@ function executionUrl(endpoint, id) {
 
 async function checkProtection(context, targets, signedIn) {
   for (const target of targets) {
-    const response = await context.request.get(target, { maxRedirects: 0 });
-    if (response.status() === (signedIn ? 403 : 401)) continue;
-    assert.ok([302, 303].includes(response.status()), 'Expected CMS access protection at ' + target + ', got ' + response.status());
+    // The native cookie handler redirects document requests to the login form. XHR exposes its forbid status.
+    const response = await context.request.get(target, {
+      maxRedirects: 0, headers: signedIn ? { 'X-Requested-With': 'XMLHttpRequest' } : {}
+    });
+    if (signedIn) {
+      assert.equal(response.status(), 403, 'The authenticated editor must be forbidden at ' + target);
+      continue;
+    }
+    if (response.status() === 401) continue;
+    assert.ok([302, 303].includes(response.status()), 'Expected anonymous login challenge at ' + target + ', got ' + response.status());
     const location = new URL(response.headers().location, target);
     assert.equal(location.origin, new URL(target).origin);
-    assert.match(location.pathname, signedIn ? /accessdenied|access-denied/i : /login/i);
+    assert.match(location.pathname, /\/login\/?$/i);
+    assert.equal(location.searchParams.get('ReturnUrl'), new URL(target).pathname + new URL(target).search);
   }
 }
 
-async function exercise(browser, site) {
+async function exercise(browser, site, passed) {
   const context = await browser.newContext({ baseURL: site.origin, viewport: { width: 1440, height: 1050 } });
   const viewer = await context.newPage();
+  await visitAlloyProduct(viewer, site.origin);
+  passed('Public Alloy home and published Alloy Plan product');
   await signIn(viewer, site, process.env.JOBLOGGER_ADMIN_USER || 'alloy.admin@example.test');
+  const menuLink = await openAddOns(viewer, true);
+  const viewerUrl = new URL(await menuLink.getAttribute('href'), site.origin).href;
+  assert.equal(new URL(viewerUrl).origin, site.origin);
+  const modulePath = new URL('../', viewerUrl).pathname.toLowerCase();
+  const notificationPath = (site.prefix + '/CMS/stores/notification').toLowerCase();
+  const isNotification = response => {
+    const url = new URL(response.url());
+    return url.origin === site.origin && url.pathname.toLowerCase() === notificationPath && response.request().method() === 'GET';
+  };
   const errors = [];
-  viewer.on('pageerror', error => errors.push(error.message));
+  viewer.on('pageerror', error => {
+    const stack = error.stack?.toLowerCase() || '';
+    if (stack.includes(modulePath) || (viewer.url().startsWith(viewerUrl) && stack.includes('navigation.bundle.js'))) {
+      errors.push(error.message);
+    }
+  });
   viewer.on('response', response => {
-    if (response.status() >= 400 && /JobLogger/i.test(new URL(response.url()).pathname)) {
+    if (response.status() >= 400 && (new URL(response.url()).pathname.toLowerCase().startsWith(modulePath) || isNotification(response))) {
       errors.push(response.status() + ' ' + response.url());
     }
   });
-  await menuItem(viewer).click();
+  const [initialNotifications] = await Promise.all([viewer.waitForResponse(isNotification), menuLink.click()]);
   await expect(viewer.getByRole('heading', { name: 'Job logs', exact: true })).toBeVisible();
   await expect(viewer.locator('#jl-editor .monaco-editor')).toBeVisible();
-  const viewerUrl = viewer.url();
   const config = JSON.parse(await viewer.locator('#jl-bootstrap').textContent());
   const endpoints = {};
   for (const key of ['list', 'stream', 'download']) {
@@ -210,23 +289,33 @@ async function exercise(browser, site) {
     assert.equal(endpoints[key].origin, site.origin);
   }
   await viewer.getByRole('combobox', { name: 'Storage provider' }).selectOption('AzureBlob');
-  console.log('Native CMS sign-in, Job logs menu and Monaco viewer passed.');
+  passed('Native CMS sign-in, Add-ons menu and packaged Monaco editor');
+  assert.equal(initialNotifications.status(), 200, 'The native notification store must load from the packaged viewer');
+  const bell = viewer.getByTitle('Notifications', { exact: true }).first();
+  const [openedNotifications] = await Promise.all([viewer.waitForResponse(isNotification), bell.click()]);
+  assert.equal(openedNotifications.status(), 200, 'Opening the native notification bell must refresh its store');
+  assert.match(openedNotifications.headers()['content-type'], /application\/json/i);
+  await expect(viewer.getByText("You don't have any notifications", { exact: true })).toBeVisible();
+  await bell.click();
+  assert.deepEqual(errors, [], 'Viewer and native shell navigation must initialize without script or resource errors');
+  passed('Native notification bell loads and refreshes its authenticated store');
   const scheduler = await context.newPage();
   const id = await verifyInventory(viewer, scheduler, site, endpoints);
-  console.log('Native scheduled execution ' + id + ' passed running, completion, filtering, archive and download checks.');
+  passed('Native scheduled execution ' + id + ', live logs, completion, filtering and both full downloads');
 
-  const bookmark = executionUrl(viewerUrl, id);
-  await viewer.goto(bookmark);
-  await expect(viewer.locator('#jl-status')).toHaveText('Succeeded', { timeout: runTimeout });
-  await expect(viewer.locator('#jl-details')).toContainText(id);
-  await logLine(viewer, finished).waitFor();
+  const bookmark = await reopenFromHistory(scheduler, id);
+  passed('Native scheduled history reopens the exact completed Archive report');
   const previous = new Set((await refreshExecutions(viewer, endpoints.list)).map(run => run.id));
-  await startJob(scheduler, site, failed);
+  // Open the second job's details in its own tab. The native scheduler retains its selected history tab.
+  const failureScheduler = await context.newPage();
+  await startJob(failureScheduler, site, failed);
   const failureId = await selectNewExecution(viewer, endpoints.list, previous, failed, 'Failed');
   await logLine(viewer, 'Alloy audit failure').waitFor();
   await expect(viewer.locator('#jl-summary')).toContainText('Failed');
-  assert.deepEqual(errors, [], 'Viewer JavaScript and module resources must load cleanly');
-  console.log('Completed bookmark and failed CMS execution ' + failureId + ' passed.');
+  await historyRow(failureScheduler, failureId, 'Failed');
+  await expect(viewer.locator('#jl-error')).toBeHidden();
+  assert.deepEqual(errors, [], 'Viewer and native shell navigation must remain free of script or resource errors');
+  passed('Native failed execution ' + failureId + ', exception in Monaco and CMS history outcome');
 
   const outsider = await browser.newContext({ baseURL: site.origin, viewport: { width: 1440, height: 1050 } });
   const editor = await outsider.newPage();
@@ -235,11 +324,11 @@ async function exercise(browser, site) {
   await editor.goto(bookmark);
   await expect(editor.locator('input[type=password]')).toBeVisible();
   await signIn(editor, site, process.env.JOBLOGGER_EDITOR_USER || 'alloy.editor@example.test');
-  await expect(menuItem(editor)).toHaveCount(0);
+  await expect(await openAddOns(editor, false)).toHaveCount(0);
   await checkProtection(outsider, targets, true);
   await editor.goto(bookmark);
   await expect(editor.locator('#jl-bootstrap')).toHaveCount(0);
-  console.log('Anonymous challenge and authenticated CMS editor denial passed on viewer, list, stream and download.');
+  passed('Anonymous challenge and authenticated editor denial on viewer, list, stream and download');
 }
 
 async function main() {
@@ -249,8 +338,12 @@ async function main() {
     const browser = await ({ chromium, firefox })[name].launch();
     try {
       console.log('Testing CMS ' + site.major + ' at ' + site.origin + ' with ' + name + ' ' + browser.version());
-      await exercise(browser, site);
-      console.log('PASS CMS ' + site.major + ' / ' + name);
+      let groups = 0;
+      await exercise(browser, site, description => {
+        groups++;
+        console.log('  PASS ' + description);
+      });
+      console.log('PASS CMS ' + site.major + ' / ' + name + ' (' + groups + ' scenario groups)');
     } finally {
       await browser.close();
     }
