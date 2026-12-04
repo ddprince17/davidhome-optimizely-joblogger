@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <CmsVersion>13.0.0</CmsVersion>
+  </PropertyGroup>
+  <Import Project="../AlloyHost.props" />
+  <ItemGroup>
+    <PackageReference Include="DavidHome.Optimizely.JobLogger" Version="$(JobLoggerPackageVersion)" />
+    <PackageReference Include="EPiServer.Cms.UI.AspNetIdentity" Version="$(CmsVersion)" />
+  </ItemGroup>
+</Project>

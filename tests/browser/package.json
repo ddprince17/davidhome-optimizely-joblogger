@@ -1,0 +1,12 @@
+{
+  "name": "joblogger-browser-tests",
+  "private": true,
+  "scripts": {
+    "install:browsers": "playwright install --only-shell chromium firefox",
+    "smoke": "node viewer-smoke.cjs",
+    "live": "node viewer-live.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}
