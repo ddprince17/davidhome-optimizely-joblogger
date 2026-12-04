@@ -4,3 +4,4 @@
 - Support CMS 12 on .NET 8 and .NET 10 through DavidHome.Optimizely.JobLogger.CMS12. CMS 13 applications on .NET 10 continue to use DavidHome.Optimizely.JobLogger.
 - Deploy the protected viewer and native navigation, including authenticated notifications, with both adapters.
 - Publish the five packages as numbered betas from the release branch using NuGet.org Trusted Publishing.
+- Add package-specific descriptions and search tags, the shared DavidHome icon, MIT license metadata, and install instructions linked to the source revision.

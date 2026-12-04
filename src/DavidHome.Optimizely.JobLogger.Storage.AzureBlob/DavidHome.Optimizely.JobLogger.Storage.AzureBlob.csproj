@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-    <Description>Azure append blob persistence and cross-instance live streaming for job logs.</Description>
+    <Title>DavidHome JobLogger Azure Blob Storage</Title>
+    <Description>Persist JobLogger run history and structured log entries in Azure Blob Storage. Append blobs support live log streaming and downloads across application instances.</Description>
+    <PackageTags>$(PackageTags);Azure;Blob-Storage;append-blobs</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DavidHome.Optimizely.JobLogger.Core/DavidHome.Optimizely.JobLogger.Core.csproj" />

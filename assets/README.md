@@ -1,0 +1,27 @@
+# DavidHome JobLogger for Optimizely CMS
+
+View live logs and previous scheduled job runs in the CMS backoffice. The Monaco viewer supports filtering and downloads. Azure Blob Storage persists reports across application instances, and the optional Application Insights provider correlates each execution with its telemetry.
+
+## Install the adapter for your CMS version
+
+| Site | Run in the CMS web project |
+| --- | --- |
+| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version {{version}}` |
+| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger --version {{version}}` |
+
+Choose one adapter per application. Both include the shared Core library, Azure Blob provider and protected viewer. Register JobLogger after CMS services.
+
+```csharp
+services.AddDavidHomeJobLogger(configuration)
+    .AddAzureBlobStorage();
+```
+
+## Shared packages
+
+| Package | When to use it |
+| --- | --- |
+| `DavidHome.Optimizely.JobLogger.Core` | Capture structured messages and execution reports, or implement a storage provider. |
+| `DavidHome.Optimizely.JobLogger.Storage.AzureBlob` | Persist job history and stream append-blob logs across application instances. |
+| `DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights` | Correlate execution telemetry with the application's existing Application Insights client. |
+
+Use version `{{version}}` for all JobLogger packages in the same application. The repository README includes the compiled scheduled job example, storage configuration and viewer permissions. [Read the documentation for this package version]({{source}})

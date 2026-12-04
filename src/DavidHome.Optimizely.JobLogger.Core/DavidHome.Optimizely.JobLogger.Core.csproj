@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-    <Description>Scoped job logging, execution reports, and extensible log storage contracts.</Description>
+    <Title>DavidHome JobLogger Core</Title>
+    <Description>Record structured job logs and per-execution reports in .NET service scopes. Provides the logging APIs and storage contracts shared by the CMS adapters and providers.</Description>
+    <PackageTags>$(PackageTags);structured-logging;execution-reports;dependency-injection</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

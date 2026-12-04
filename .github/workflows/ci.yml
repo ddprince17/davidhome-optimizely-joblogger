@@ -99,6 +99,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           dotnet pack DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore "-p:Version=$VERSION" -o artifacts/packages
+          python3 -m unittest discover -s tests/packaging -p 'test_metadata.py'
           RestoreFallbackFolders="$HOME/.nuget/packages" python3 tests/packaging/verify.py artifacts/packages \
             --version "$VERSION" --commit "$GITHUB_SHA" --write-checksums
           echo "manifest=$(sha256sum artifacts/packages/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

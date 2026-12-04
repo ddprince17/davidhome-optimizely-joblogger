@@ -6,16 +6,35 @@
     <Version>0.1.0</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Authors>ddprince</Authors>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>DavidHome;Optimizely;EPiServer;scheduled-jobs;logging</PackageTags>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/ddprince17/davidhome-optimizely-joblogger</RepositoryUrl>
-    <PackageProjectUrl>https://www.davidhome.net/</PackageProjectUrl>
+    <PackageProjectUrl>$(RepositoryUrl)</PackageProjectUrl>
     <Copyright>Copyright (c) davidhome.net 2026</Copyright>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="/" />
-    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
+    <None Include="$(MSBuildThisFileDirectory)assets/icon.png" Pack="true" PackagePath="/" />
   </ItemGroup>
+  <Target Name="PrepareJobLoggerPackageMetadata" BeforeTargets="_GetPackageFiles"
+          DependsOnTargets="_InitializeNuspecRepositoryInformationProperties" Condition="'$(IsPackable)' == 'true'">
+    <PropertyGroup>
+      <_JobLoggerSource>$(RepositoryUrl)</_JobLoggerSource>
+      <_JobLoggerSource Condition="'$(RepositoryCommit)' != ''">$(RepositoryUrl)/tree/$(RepositoryCommit)</_JobLoggerSource>
+      <_JobLoggerReadme>$(IntermediateOutputPath)nuget/README.md</_JobLoggerReadme>
+      <_JobLoggerReadmeText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)assets/README.md').Replace('{{version}}', '$(PackageVersion)').Replace('{{source}}', '$(_JobLoggerSource)'))</_JobLoggerReadmeText>
+      <PackageReleaseNotes>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)CHANGELOG').Trim())</PackageReleaseNotes>
+      <PackageReleaseNotes Condition="'$(RepositoryCommit)' != ''">$(PackageReleaseNotes)&#xA;&#xA;$(RepositoryUrl)/blob/$(RepositoryCommit)/CHANGELOG</PackageReleaseNotes>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_JobLoggerReadme)" Lines="$([MSBuild]::Escape($(_JobLoggerReadmeText)))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+    <ItemGroup>
+      <None Include="$(_JobLoggerReadme)" Pack="true" PackagePath="$(PackageReadmeFile)" />
+      <NuGetPackInput Include="$(MSBuildThisFileDirectory)CHANGELOG" />
+    </ItemGroup>
+  </Target>
 </Project>

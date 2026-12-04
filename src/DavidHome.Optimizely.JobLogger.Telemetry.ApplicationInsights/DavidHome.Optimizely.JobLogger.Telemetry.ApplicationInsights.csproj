@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-    <Description>Application Insights operation scopes for scheduled job execution reports.</Description>
+    <Title>DavidHome JobLogger for Application Insights</Title>
+    <Description>Correlate JobLogger executions and exceptions with Application Insights operations using the application's existing TelemetryClient.</Description>
+    <PackageTags>$(PackageTags);Azure-Monitor;Application-Insights;telemetry</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DavidHome.Optimizely.JobLogger.Core/DavidHome.Optimizely.JobLogger.Core.csproj" />

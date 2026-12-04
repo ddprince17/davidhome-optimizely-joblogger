@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -20,6 +21,15 @@ CMS12 = MODULE + ".CMS12"
 CORE = MODULE + ".Core"
 AZURE = MODULE + ".Storage.AzureBlob"
 TELEMETRY = MODULE + ".Telemetry.ApplicationInsights"
+REPOSITORY = "https://github.com/ddprince17/davidhome-optimizely-joblogger"
+SHARED_TAGS = {"DavidHome", "Optimizely", "EPiServer", "scheduled-jobs", "logging"}
+PACKAGE_METADATA = {
+    MODULE: ("Optimizely CMS 13", "CMS 13", {"CMS13", "Monaco", "log-viewer"}),
+    CMS12: ("Optimizely CMS 12", "CMS 12", {"CMS12", "Monaco", "log-viewer"}),
+    CORE: ("Core", "structured job logs", {"structured-logging", "execution-reports", "dependency-injection"}),
+    AZURE: ("Azure Blob Storage", "Azure Blob Storage", {"Azure", "Blob-Storage", "append-blobs"}),
+    TELEMETRY: ("Application Insights", "Application Insights", {"Azure-Monitor", "Application-Insights", "telemetry"}),
+}
 MODULE_PATH = f"modules/_protected/{MODULE}/{MODULE}.zip"
 FRAMEWORKS = {
     MODULE: {"net10.0"},
@@ -32,6 +42,54 @@ INTERNAL_DEPS = {MODULE: (CORE, AZURE), CMS12: (CORE, AZURE), CORE: (), AZURE: (
 def check(actual, expected, label):
     if actual != expected:
         raise ValueError(f"{label}: expected {expected!r}, got {actual!r}")
+
+
+def check_metadata(package, meta, name, version, expected_commit):
+    title_role, description_role, role_tags = PACKAGE_METADATA[name]
+    title = meta.findtext("{*}title", "")
+    check(title.startswith("DavidHome JobLogger") and title_role in title, True, name + " title")
+    description = meta.findtext("{*}description", "")
+    check(description_role in description and description != title, True, name + " description")
+    tags = set(meta.findtext("{*}tags", "").split())
+    check((SHARED_TAGS | role_tags) - tags, set(), name + " missing search tags")
+    check(meta.findtext("{*}authors"), "ddprince", name + " authors")
+    check("davidhome.net" in meta.findtext("{*}copyright", ""), True, name + " copyright")
+    check(meta.findtext("{*}projectUrl"), REPOSITORY, name + " project URL")
+    repository = meta.find("{*}repository")
+    if repository is None:
+        raise ValueError(f"{name} has no source repository")
+    check(repository.get("type"), "git", name + " repository type")
+    check(repository.get("url"), REPOSITORY, name + " repository URL")
+    commit = repository.get("commit")
+    if expected_commit is not None:
+        check(commit, expected_commit, name + " repository commit")
+
+    check(meta.findtext("{*}license"), "MIT", name + " license")
+    check(meta.find("{*}license").get("type"), "expression", name + " license type")
+    check(meta.findtext("{*}readme"), "README.md", name + " readme")
+    check(meta.findtext("{*}icon"), "icon.png", name + " icon")
+    for asset in ("README.md", "LICENSE", "icon.png"):
+        if asset not in package.namelist():
+            raise ValueError(f"{name} is missing embedded {asset}")
+    check(package.read("LICENSE") == (ROOT / "LICENSE").read_bytes(), True, name + " license text")
+    icon = package.read("icon.png")
+    check(icon[:16], b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", name + " PNG header")
+    check(struct.unpack(">II", icon[16:24]), (180, 180), name + " icon dimensions")
+    check(icon == (ROOT / "assets/icon.png").read_bytes(), True, name + " embedded icon")
+
+    source = f"{REPOSITORY}/tree/{commit}" if commit else REPOSITORY
+    template = (ROOT / "assets/README.md").read_text(encoding="utf-8")
+    expected_readme = template.replace("{{version}}", version).replace("{{source}}", source)
+    readme = package.read("README.md").decode("utf-8-sig").strip()
+    check(readme.splitlines(), expected_readme.strip().splitlines(), name + " gallery README")
+    for adapter in (MODULE, CMS12):
+        check(f"dotnet add package {adapter} --version {version}" in readme, True, name + " install command")
+    check(f"]({source})" in readme, True, name + " documentation link")
+
+    notes = (ROOT / "CHANGELOG").read_text(encoding="utf-8").strip()
+    if commit:
+        notes += f"\n\n{REPOSITORY}/blob/{commit}/CHANGELOG"
+    check(meta.findtext("{*}releaseNotes", "").splitlines(), notes.splitlines(), name + " release notes")
 
 
 def check_module(blob, version, client_files):
@@ -69,19 +127,7 @@ def inspect_packages(feed, expected_version, expected_commit):
             if name in hashes:
                 raise ValueError(f"Use a feed containing one release. Duplicate {name}")
             hashes[name] = base64.b64encode(hashlib.sha512(path.read_bytes()).digest()).decode()
-            check(meta.findtext("{*}authors"), "ddprince", name + " authors")
-            check(meta.findtext("{*}projectUrl"), "https://www.davidhome.net/", name + " project URL")
-            repository = meta.find("{*}repository")
-            check(repository.get("type"), "git", name + " repository type")
-            check(repository.get("url"), "https://github.com/ddprince17/davidhome-optimizely-joblogger", name + " repository URL")
-            if expected_commit is not None:
-                check(repository.get("commit"), expected_commit, name + " repository commit")
-            if not meta.findtext("{*}description"):
-                raise ValueError(f"{name} has no description")
-            check(meta.find("{*}license").get("type"), "file", name + " license type")
-            for tag, filename in (("readme", "README.md"), ("license", "LICENSE")):
-                check(meta.findtext("{*}" + tag), filename, name + " " + tag)
-                check(package.read(filename) == (ROOT / filename).read_bytes(), True, name + " " + filename)
+            check_metadata(package, meta, name, version, expected_commit)
             adapter = name in (MODULE, CMS12)
             assembly = MODULE if adapter else name
             libs = {n for n in package.namelist() if n.startswith("lib/") and n.endswith(".dll")}

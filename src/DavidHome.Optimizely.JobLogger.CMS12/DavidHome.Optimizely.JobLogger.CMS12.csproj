@@ -2,7 +2,9 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <DefineConstants>$(DefineConstants);CMS12</DefineConstants>
-    <Description>Live and historical scheduled job reports for Optimizely CMS 12, with Monaco and Azure Blob storage.</Description>
+    <Title>DavidHome JobLogger for Optimizely CMS 12</Title>
+    <Description>Capture scheduled job reports in Optimizely CMS 12 on .NET 8 or .NET 10. Browse run history, stream logs in the Monaco viewer, and download logs from the CMS backoffice.</Description>
+    <PackageTags>$(PackageTags);CMS12;Monaco;log-viewer</PackageTags>
   </PropertyGroup>
   <Import Project="../JobLogger.Cms.targets" />
   <ItemGroup>
