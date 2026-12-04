@@ -3,7 +3,6 @@
     <JobLoggerSource>$(MSBuildThisFileDirectory)DavidHome.Optimizely.JobLogger/</JobLoggerSource>
     <AssemblyName>DavidHome.Optimizely.JobLogger</AssemblyName>
     <RootNamespace>DavidHome.Optimizely.JobLogger</RootNamespace>
-    <PackageId>$(MSBuildProjectName)</PackageId>
     <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
     <DefaultItemExcludes>$(DefaultItemExcludes);Frontend/**;ClientResources/**</DefaultItemExcludes>
     <CmsModuleStage>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/cms-module/</CmsModuleStage>

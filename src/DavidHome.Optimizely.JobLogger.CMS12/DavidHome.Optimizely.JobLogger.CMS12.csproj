@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <PackageId>DavidHome.Optimizely.JobLogger.CMS12</PackageId>
     <DefineConstants>$(DefineConstants);CMS12</DefineConstants>
     <Title>DavidHome JobLogger for Optimizely CMS 12</Title>
     <Description>Capture scheduled job reports in Optimizely CMS 12 on .NET 8 or .NET 10. Browse run history, stream logs in the Monaco viewer, and download logs from the CMS backoffice.</Description>

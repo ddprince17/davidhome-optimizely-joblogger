@@ -6,10 +6,19 @@
   <ItemGroup>
     <Content Remove="$(_JobLoggerModulePath)" />
     <None Remove="$(_JobLoggerModulePath);$(_JobLoggerPackageZip)" />
-    <None Include="$(_JobLoggerPackageZip)" Link="$(_JobLoggerModulePath)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
+    <!-- A cached package can predate a previously deployed module, including on an upgrade. -->
+    <None Include="$(_JobLoggerPackageZip)" Link="$(_JobLoggerModulePath)" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" Pack="false" />
   </ItemGroup>
   <!-- Optimizely also reads the project content root when the site runs from source. -->
   <Target Name="CopyDavidHomeJobLoggerModule" BeforeTargets="BeforeBuild;ComputeFilesToPublish">
-    <Copy SourceFiles="$(_JobLoggerPackageZip)" DestinationFiles="$(MSBuildProjectDirectory)/$(_JobLoggerModulePath)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_JobLoggerPackageZip)" DestinationFiles="$(MSBuildProjectDirectory)/$(_JobLoggerModulePath)" />
+  </Target>
+  <!-- Refresh our assemblies when publishing over a site that ran a different package version. -->
+  <Target Name="RefreshDavidHomeJobLoggerPublishAssemblies" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" CopyToPublishDirectory="Always"
+          Condition="'%(ResolvedFileToPublish.AssetType)' == 'runtime' and '%(ResolvedFileToPublish.CopyToPublishDirectory)' == 'PreserveNewest'
+                     and $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.NuGetPackageId)', '^DavidHome\.Optimizely\.JobLogger\.(CMS12|CMS13|Core|Storage\.AzureBlob|Telemetry\.ApplicationInsights)$'))" />
+    </ItemGroup>
   </Target>
 </Project>

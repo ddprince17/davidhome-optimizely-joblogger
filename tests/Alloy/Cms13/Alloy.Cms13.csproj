@@ -5,7 +5,7 @@
   </PropertyGroup>
   <Import Project="../AlloyHost.props" />
   <ItemGroup>
-    <PackageReference Include="DavidHome.Optimizely.JobLogger" Version="$(JobLoggerPackageVersion)" />
+    <PackageReference Include="DavidHome.Optimizely.JobLogger.CMS13" Version="$(JobLoggerPackageVersion)" />
     <PackageReference Include="EPiServer.Cms.UI.AspNetIdentity" Version="$(CmsVersion)" />
   </ItemGroup>
 </Project>

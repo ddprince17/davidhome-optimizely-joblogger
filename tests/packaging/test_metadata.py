@@ -7,7 +7,7 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 
-from verify import CORE, check_metadata
+from verify import CMS13, CORE, MODULE, check_metadata
 
 
 class PackageMetadataTests(unittest.TestCase):
@@ -42,4 +42,17 @@ class PackageMetadataTests(unittest.TestCase):
                 if entry != "icon.png":
                     modified.writestr(entry, self.package.read(entry))
         with zipfile.ZipFile(data) as package, self.assertRaisesRegex(ValueError, "missing embedded icon"):
+            check_metadata(package, self.meta, CORE, self.version, self.commit)
+
+    def test_readme_with_obsolete_cms13_install_command_is_rejected(self):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as modified:
+            for entry in self.package.namelist():
+                content = self.package.read(entry)
+                if entry == "README.md":
+                    command = f"dotnet add package {CMS13} --version".encode()
+                    self.assertIn(command, content)
+                    content = content.replace(command, f"dotnet add package {MODULE} --version".encode())
+                modified.writestr(entry, content)
+        with zipfile.ZipFile(data) as package, self.assertRaisesRegex(ValueError, "gallery README"):
             check_metadata(package, self.meta, CORE, self.version, self.commit)

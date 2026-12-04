@@ -11,14 +11,14 @@ Use `tests/Alloy/run.sh 12` or `tests/Alloy/run.sh 13` for one host. A failed bu
 | Web project | Target | Alloy generator | CMS package | Local JobLogger adapter |
 | --- | --- | --- | --- | --- |
 | `Cms12/Alloy.Cms12.csproj` | .NET 8 | EPiServer.Templates 1.7.2 | EPiServer.CMS 12.34.7 | DavidHome.Optimizely.JobLogger.CMS12 |
-| `Cms13/Alloy.Cms13.csproj` | .NET 10 | EPiServer.Templates 2.0.1 | EPiServer.CMS 13.0.0 | DavidHome.Optimizely.JobLogger |
+| `Cms13/Alloy.Cms13.csproj` | .NET 10 | EPiServer.Templates 2.0.1 | EPiServer.CMS 13.0.0 | DavidHome.Optimizely.JobLogger.CMS13 |
 
 Both web projects build the MVC models, controllers, views, assets and localization from the official `dotnet new epi-alloy-mvc --name Alloy` template. The runner checks each template package's SHA-256 and generates it into the project's `Site` directory in a temporary build tree. `AlloyHost.props` also accepts `-p:AlloySite=/path/to/generated/Alloy` for local development. The published website runs the template's own `Startup` and imports its `DefaultSiteContent.episerverdata` on the first request. The shared test bootstrap adds JobLogger, two real Azure Blob providers, and normal ASP.NET Identity users. See the [official CMS 12 Alloy installation instructions](https://docs.optimizely.com/cms-12/docs/installing-optimizely-net-5).
 
 ## Local setup
 
 - Use a Linux x86-64 Docker engine capable of running Microsoft's SQL Server Developer image, with sufficient RAM for SQL Server, the CMS and the browsers. The runner starts SQL Server 2022 and Azurite on dynamically assigned loopback ports, with fresh credentials, databases and blob containers. It removes its own containers and volumes on exit. Running the suite accepts the SQL Server Developer image EULA for the disposable development instance.
-- Install a .NET 10 SDK, ASP.NET Core runtimes 8 and 10, Node.js with npm, Bash, Git, curl, OpenSSL and GNU coreutils. `JOBLOGGER_DOTNET` can point to an isolated `dotnet` installation containing both runtimes.
+- Install a .NET 10 SDK, ASP.NET Core runtimes 8 and 10, Node.js with npm, Bash, Git, curl, unzip, cmp, OpenSSL and GNU coreutils. `JOBLOGGER_DOTNET` can point to an isolated `dotnet` installation containing both runtimes.
 - Allow access to NuGet.org, the Optimizely NuGet feed, npm, Playwright's browser downloads and Microsoft's container registry. The runner performs the locked browser dependency install and installs Chromium and Firefox. Set `PLAYWRIGHT_BROWSERS_PATH` to reuse a local browser cache. On Linux, install the OS libraries required by the Playwright browsers.
 
 ## Testing local package and browser changes

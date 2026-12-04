@@ -73,9 +73,12 @@ class ReleaseTests(unittest.TestCase):
     def test_five_exact_artifacts_are_required_after_download(self):
         with tempfile.TemporaryDirectory() as directory:
             feed = Path(directory)
-            files = [feed / f"Library{i}.{VERSION}.nupkg" for i in range(5)]
-            for path in files:
-                path.write_bytes(path.name.encode())
+            files = []
+            for name in sorted(release.PACKAGE_IDS):
+                path = feed / f"{name}.{VERSION}.nupkg"
+                metadata = f"<package><metadata><id>{name}</id><version>{VERSION}</version></metadata></package>"
+                path.write_bytes(archive({name + ".nuspec": metadata}))
+                files.append(path)
             manifest = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files).encode()
             (feed / "SHA256SUMS").write_bytes(manifest)
             digest = hashlib.sha256(manifest).hexdigest()
@@ -85,6 +88,24 @@ class ReleaseTests(unittest.TestCase):
             files[0].write_bytes(b"different")
             with self.assertRaisesRegex(ValueError, "tested package"):
                 release.verified_files(feed, digest, VERSION)
+
+    def test_legacy_cms13_identity_is_rejected_even_with_a_matching_checksum(self):
+        legacy = "DavidHome.Optimizely.JobLogger"
+        adapter = legacy + ".CMS13"
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Path(directory)
+            for filename_id, nuspec_id, expected_error in (
+                (legacy, legacy, "Unexpected package filename"),
+                (adapter, legacy, "wrong NuGet identity"),
+            ):
+                with self.subTest(filename_id=filename_id):
+                    path = feed / f"{filename_id}.{VERSION}.nupkg"
+                    metadata = f"<package><metadata><id>{nuspec_id}</id><version>{VERSION}</version></metadata></package>"
+                    path.write_bytes(archive({filename_id + ".nuspec": metadata}))
+                    manifest = f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n".encode()
+                    (feed / "SHA256SUMS").write_bytes(manifest)
+                    with self.assertRaisesRegex(ValueError, expected_error):
+                        release.verified_files(feed, hashlib.sha256(manifest).hexdigest(), VERSION)
 
     @patch("release.github")
     def test_release_at_exact_sha_is_idempotent_and_refuses_a_conflicting_tag(self, api):

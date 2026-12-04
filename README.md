@@ -8,12 +8,14 @@ Install the package for the site's **CMS major version**. A CMS 12 site targetin
 
 | Site | Install | CMS dependency range |
 | --- | --- | --- |
-| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
-| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger` | CMS MVC and UI Core 13.x |
+| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.26` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
+| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.26` | CMS MVC and UI Core 13.x |
 
 Both adapters provide the same assembly, namespaces, scheduled job bases, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
 
-To install a beta from NuGet.org, add `--version <exact-beta-version>` to the site's install command. A branch named `release/0.1.0` publishes numbered versions of the form `0.1.0-beta.N`. The default branch publishes stable versions. Other branches publish commit-specific prereleases such as `0.1.0-ci.4.g0123456789ab`.
+**Upgrading a CMS 13 site from beta.24 or beta.25.** Run `dotnet remove package DavidHome.Optimizely.JobLogger` in the CMS web project, then run the CMS 13 install command above. If you use Central Package Management, update the package ID in `Directory.Packages.props` as well. Align any direct JobLogger package references to the same version. Run `dotnet restore` and commit the refreshed `packages.lock.json` if your project uses locked restore. Existing job classes, registration and viewer permissions work with the new reference.
+
+For another release, use its exact version in the install command. A branch named `release/0.1.0` publishes numbered versions of the form `0.1.0-beta.N`. The default branch publishes stable versions. Other branches publish commit-specific prereleases such as `0.1.0-ci.4.g0123456789ab`.
 
 For a local build, add the package directory to the site's NuGet configuration with `dotnet nuget add source /path/to/packages --name JobLoggerLocal --configfile nuget.config`. Keep the Optimizely and NuGet.org sources for dependencies. If the site uses package source mapping, map `DavidHome.Optimizely.JobLogger*` to `JobLoggerLocal`. Install the adapter with `--version` set to the version in that feed.
 
@@ -276,10 +278,10 @@ dotnet restore DavidHome.Optimizely.JobLogger.sln --locked-mode
 dotnet build DavidHome.Optimizely.JobLogger.sln -c Release --no-restore
 dotnet test DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore
 dotnet pack DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore -o artifacts/packages
-python3 tests/packaging/verify.py artifacts/packages
+python3 tests/packaging/verify.py artifacts/packages --migrate-from 0.1.0-beta.25
 ```
 
-The Python 3 package check expects one release in the specified directory. It verifies all five manifests, compares the bundled Monaco files with the frontend build, and restores three fresh web projects. Each project builds, publishes and runs the compiled product import sample with the installed packages.
+The Python 3 package check expects one release in the specified directory. It verifies all five manifests, compares the bundled Monaco files with the frontend build, and restores three fresh web projects. With `--migrate-from` it also upgrades a CMS 13 project that already deployed the unsuffixed beta from NuGet.org. Each project builds, publishes and runs the compiled product import sample with the installed packages.
 
 Azure integration tests are opt-in. Start Azurite's blob service on an unused port, then run:
 

@@ -71,13 +71,13 @@ if [[ -z ${JOBLOGGER_FEED:-} ]]; then
         source_label="working tree at $(git -C "$repo" rev-parse HEAD)"
     fi
     printf 'JobLogger package source %s\n' "$source_label" | tee "$logs/packages.log"
-    adapter=DavidHome.Optimizely.JobLogger
-    frontend="$work/source/src/$adapter/Frontend"
+    shared_project=DavidHome.Optimizely.JobLogger
+    frontend="$work/source/src/$shared_project/Frontend"
     logged "$logs/packages.log" npm ci --prefix "$frontend" --no-audit --no-fund
     logged "$logs/packages.log" npm run --prefix "$frontend" build
-    projects=("$adapter.Core" "$adapter.Storage.AzureBlob")
+    projects=("$shared_project.Core" "$shared_project.Storage.AzureBlob")
     for major in "${majors[@]}"; do
-        if [[ $major == 12 ]]; then projects+=("$adapter.CMS12"); else projects+=("$adapter"); fi
+        if [[ $major == 12 ]]; then projects+=("$shared_project.CMS12"); else projects+=("$shared_project"); fi
     done
     for name in "${projects[@]}"; do
         project="$work/source/src/$name/$name.csproj"
@@ -124,11 +124,13 @@ for major in "${majors[@]}"; do
     project="$host/Alloy.Cms$major.csproj"
     logged "$log" "$dotnet" restore "$project" --configfile "$work/tests/Alloy/NuGet.Config" "-p:JobLoggerPackageVersion=$version" "${restore_args[@]}"
     logged "$log" "$dotnet" publish "$project" --no-restore -c Release -o "$work/site$major" "-p:JobLoggerPackageVersion=$version"
+    adapter="DavidHome.Optimizely.JobLogger.CMS$major"
     module=modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip
-    [[ -s "$work/site$major/$module" && -s "$work/site$major/App_Data/DefaultSiteContent.episerverdata" ]] || {
-        echo "CMS $major publish is missing the protected module or Alloy content archive." >&2; exit 1;
+    unzip -p "$JOBLOGGER_FEED/$adapter.$version.nupkg" "contentFiles/any/any/$module" | cmp - "$work/site$major/$module"
+    [[ -s "$work/site$major/App_Data/DefaultSiteContent.episerverdata" ]] || {
+        echo "CMS $major publish is missing the Alloy content archive." >&2; exit 1;
     }
-    echo "Published Alloy CMS $major with JobLogger $version."
+    echo "Published Alloy CMS $major with $adapter $version and its verified protected module."
 done
 
 start_services

@@ -93,7 +93,7 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
           retention-days: 7
-      - name: Pack and verify five packages in three published consumers
+      - name: Verify five packages, three fresh consumers and a CMS 13 beta upgrade
         id: verify
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -101,7 +101,7 @@ jobs:
           dotnet pack DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore "-p:Version=$VERSION" -o artifacts/packages
           python3 -m unittest discover -s tests/packaging -p 'test_metadata.py'
           RestoreFallbackFolders="$HOME/.nuget/packages" python3 tests/packaging/verify.py artifacts/packages \
-            --version "$VERSION" --commit "$GITHUB_SHA" --write-checksums
+            --version "$VERSION" --commit "$GITHUB_SHA" --migrate-from 0.1.0-beta.25 --write-checksums
           echo "manifest=$(sha256sum artifacts/packages/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Retain the tested NuGet packages
         id: packages

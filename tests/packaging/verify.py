@@ -18,13 +18,14 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = "DavidHome.Optimizely.JobLogger"
 CMS12 = MODULE + ".CMS12"
+CMS13 = MODULE + ".CMS13"
 CORE = MODULE + ".Core"
 AZURE = MODULE + ".Storage.AzureBlob"
 TELEMETRY = MODULE + ".Telemetry.ApplicationInsights"
 REPOSITORY = "https://github.com/ddprince17/davidhome-optimizely-joblogger"
 SHARED_TAGS = {"DavidHome", "Optimizely", "EPiServer", "scheduled-jobs", "logging"}
 PACKAGE_METADATA = {
-    MODULE: ("Optimizely CMS 13", "CMS 13", {"CMS13", "Monaco", "log-viewer"}),
+    CMS13: ("Optimizely CMS 13", "CMS 13", {"CMS13", "Monaco", "log-viewer"}),
     CMS12: ("Optimizely CMS 12", "CMS 12", {"CMS12", "Monaco", "log-viewer"}),
     CORE: ("Core", "structured job logs", {"structured-logging", "execution-reports", "dependency-injection"}),
     AZURE: ("Azure Blob Storage", "Azure Blob Storage", {"Azure", "Blob-Storage", "append-blobs"}),
@@ -32,11 +33,11 @@ PACKAGE_METADATA = {
 }
 MODULE_PATH = f"modules/_protected/{MODULE}/{MODULE}.zip"
 FRAMEWORKS = {
-    MODULE: {"net10.0"},
+    CMS13: {"net10.0"},
     CMS12: {"net8.0"},
     **{name: {"net8.0", "net10.0"} for name in (CORE, AZURE, TELEMETRY)},
 }
-INTERNAL_DEPS = {MODULE: (CORE, AZURE), CMS12: (CORE, AZURE), CORE: (), AZURE: (CORE,), TELEMETRY: (CORE,)}
+INTERNAL_DEPS = {CMS13: (CORE, AZURE), CMS12: (CORE, AZURE), CORE: (), AZURE: (CORE,), TELEMETRY: (CORE,)}
 
 
 def check(actual, expected, label):
@@ -82,8 +83,9 @@ def check_metadata(package, meta, name, version, expected_commit):
     expected_readme = template.replace("{{version}}", version).replace("{{source}}", source)
     readme = package.read("README.md").decode("utf-8-sig").strip()
     check(readme.splitlines(), expected_readme.strip().splitlines(), name + " gallery README")
-    for adapter in (MODULE, CMS12):
+    for adapter in (CMS12, CMS13):
         check(f"dotnet add package {adapter} --version {version}" in readme, True, name + " install command")
+    check(f"dotnet add package {MODULE} " in readme, False, name + " legacy install command")
     check(f"]({source})" in readme, True, name + " documentation link")
 
     notes = (ROOT / "CHANGELOG").read_text(encoding="utf-8").strip()
@@ -128,7 +130,7 @@ def inspect_packages(feed, expected_version, expected_commit):
                 raise ValueError(f"Use a feed containing one release. Duplicate {name}")
             hashes[name] = base64.b64encode(hashlib.sha512(path.read_bytes()).digest()).decode()
             check_metadata(package, meta, name, version, expected_commit)
-            adapter = name in (MODULE, CMS12)
+            adapter = name in (CMS12, CMS13)
             assembly = MODULE if adapter else name
             libs = {n for n in package.namelist() if n.startswith("lib/") and n.endswith(".dll")}
             check(libs, {f"lib/{tfm}/{assembly}.dll" for tfm in FRAMEWORKS[name]}, name + " libraries")
@@ -148,7 +150,8 @@ def inspect_packages(feed, expected_version, expected_commit):
                 elif cms:
                     raise ValueError(f"{name} introduced CMS dependencies: {cms}")
             if adapter:
-                package.getinfo(f"buildTransitive/{name}.targets")
+                targets = {entry for entry in package.namelist() if entry.startswith("buildTransitive/") and entry.endswith(".targets")}
+                check(targets, {f"buildTransitive/{name}.targets"}, name + " transitive target")
                 blob = package.read("contentFiles/any/any/" + MODULE_PATH)
                 check_module(blob, version, client_files)
                 modules[name] = hashlib.sha256(blob).digest()
@@ -158,10 +161,7 @@ def inspect_packages(feed, expected_version, expected_commit):
     return versions.pop(), hashes, modules
 
 
-def check_consumer(folder, tfm, major, release, hashes, modules, env):
-    folder.mkdir()
-    adapter = CMS12 if major == 12 else MODULE
-    project = folder / "Consumer.csproj"
+def write_consumer_project(project, tfm, major, adapter, release):
     project.write_text(f"""<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>{tfm}</TargetFramework>
@@ -177,6 +177,14 @@ def check_consumer(folder, tfm, major, release, hashes, modules, env):
   </ItemGroup>
 </Project>
 """, encoding="utf-8")
+
+
+def check_consumer(folder, tfm, major, release, hashes, modules, env, *, migrate_from=None):
+    folder.mkdir()
+    adapter = CMS12 if major == 12 else CMS13
+    project = folder / "Consumer.csproj"
+    output = folder / "bin/Release" / tfm
+    published = folder.parent / (folder.name + "-publish")
     shutil.copy(ROOT / "tests/packaging/Program.cs", folder)
     shutil.copy(ROOT / "samples" / (MODULE + ".Examples") / "ProductImportJob.cs", folder)
     shutil.copy(ROOT / "tests" / (MODULE + ".Tests") / "TestStorage.cs", folder)
@@ -184,28 +192,54 @@ def check_consumer(folder, tfm, major, release, hashes, modules, env):
     def dotnet(*args):
         subprocess.run(["dotnet", *args], cwd=folder, env=env, check=True)
 
-    dotnet("restore", "--configfile", str(folder.parent / "nuget.config"))
+    if migrate_from:
+        write_consumer_project(project, tfm, major, MODULE, migrate_from)
+        dotnet("restore", "--use-lock-file", "--configfile", str(ROOT / "nuget.config"))
+        dotnet("build", "-c", "Release", "--no-restore")
+        dotnet("publish", "-c", "Release", "--no-build", "--no-restore", "-o", str(published))
+        for root in (folder, output, published):
+            with zipfile.ZipFile(root / MODULE_PATH) as previous:
+                check(ET.fromstring(previous.read("module.config")).get("clientResourceRelativePath"),
+                      migrate_from, f"{root} installed legacy CMS 13 module")
+
+    write_consumer_project(project, tfm, major, adapter, release)
+    config = str(folder.parent / "nuget.config")
+    dotnet("restore", "--use-lock-file", "--configfile", config)
+    dotnet("restore", "--locked-mode", "--configfile", config)
     assets = json.loads((folder / "obj/project.assets.json").read_text())
     target = assets["targets"][tfm]
     resolved = {k.split("/")[0].lower(): k for k in target}
+    check({k for k in resolved if k.startswith(MODULE.lower())},
+          {n.lower() for n in (adapter, CORE, AZURE, TELEMETRY)}, f"{tfm} installed JobLogger packages")
+    imports = ET.parse(folder / "obj/Consumer.csproj.nuget.g.targets").findall(".//{*}Import")
+    targets = {e.get("Project").replace("\\", "/").split("/")[-1] for e in imports}
+    check({t for t in targets if t.startswith(MODULE)}, {adapter + ".targets"}, f"{tfm} imported adapter target")
     for cms_pkg in ("EPiServer.CMS.AspNetCore.Mvc", "EPiServer.CMS.Core", "EPiServer.CMS.UI.Core"):
         key = resolved[cms_pkg.lower()]
         check(int(key.split("/")[1].split(".")[0]), major, f"{tfm} {key}")
+    installed_libraries = {}
     for name in (adapter, CORE, AZURE, TELEMETRY):
         key = resolved[name.lower()]
         check(assets["libraries"][key]["sha512"], hashes[name], key + " restored package hash")
         lib_tfm, assembly = ("net8.0" if name == CMS12 else tfm), (MODULE if name == adapter else name)
+        library = f"lib/{lib_tfm}/{assembly}.dll"
         for kind in ("compile", "runtime"):
-            check(set(target[key][kind]), {f"lib/{lib_tfm}/{assembly}.dll"}, f"{key} {kind}")
+            check(set(target[key][kind]), {library}, f"{key} {kind}")
+        relative = Path(assets["libraries"][key]["path"]) / library
+        installed = next(Path(root) / relative for root in assets["packageFolders"] if (Path(root) / relative).is_file())
+        installed_libraries[assembly + ".dll"] = hashlib.sha256(installed.read_bytes()).digest()
 
     dotnet("build", "-c", "Release", "--no-restore")
-    output = folder / "bin/Release" / tfm
-    published = folder.parent / (folder.name + "-publish")
     dotnet("publish", "-c", "Release", "--no-build", "--no-restore", "-o", str(published))
     for root in (folder, output, published):
         check(hashlib.sha256((root / MODULE_PATH).read_bytes()).digest(), modules[adapter], f"{root} deployed module")
+    for root in (output, published):
+        for dll, digest in installed_libraries.items():
+            check(hashlib.sha256((root / dll).read_bytes()).digest(), digest, f"{root} deployed {dll}")
     dotnet(str(published / "Consumer.dll"), str(major))
     print(f"{tfm} restored {adapter} with {resolved['episerver.cms.aspnetcore.mvc']} and {resolved['episerver.cms.ui.core']}", flush=True)
+    if migrate_from:
+        print(f"Migrated a CMS 13 consumer from {MODULE} {migrate_from} to {adapter} {release}.", flush=True)
 
 
 def main():
@@ -213,6 +247,7 @@ def main():
     parser.add_argument("feed", type=Path, help="Directory containing the five packages from one pack")
     parser.add_argument("--version", help="Expected release version in every package")
     parser.add_argument("--commit", help="Expected source commit in every package")
+    parser.add_argument("--migrate-from", help="Also upgrade a CMS 13 consumer from this published unsuffixed beta")
     parser.add_argument("--write-checksums", action="store_true", help="Write SHA256SUMS after all consumers pass")
     args = parser.parse_args()
     feed = args.feed.resolve()
@@ -227,10 +262,14 @@ def main():
         env = dict(os.environ, NUGET_PACKAGES=str(root / "packages"))
         for tfm, major in (("net8.0", 12), ("net10.0", 12), ("net10.0", 13)):
             check_consumer(root / f"CMS{major}-{tfm}", tfm, major, version, hashes, modules, env)
+        if args.migrate_from:
+            check_consumer(root / "CMS13-upgrade", "net10.0", 13, version, hashes, modules, env,
+                           migrate_from=args.migrate_from)
     if args.write_checksums:
         lines = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(feed.glob("*.nupkg"))]
         (feed / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
-    print(f"Verified five JobLogger {version} packages and three published consumers.")
+    consumers = "three fresh consumers and one CMS 13 upgrade" if args.migrate_from else "three fresh consumers"
+    print(f"Verified five JobLogger {version} packages in {consumers}.")
 
 
 if __name__ == "__main__":

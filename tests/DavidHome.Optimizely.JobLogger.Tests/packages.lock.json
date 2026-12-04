@@ -1432,7 +1432,7 @@
         "resolved": "10.0.2",
         "contentHash": "FJEb7THQLoYQDSIfu656zidYmLFZTBE9gi/IdKpPV9KhGuMZL/xLpLpRNLr7WDt2oLNldae8Jp/1e2H+MPCxGg=="
       },
-      "davidhome.optimizely.joblogger": {
+      "DavidHome.Optimizely.JobLogger.CMS13": {
         "type": "Project",
         "dependencies": {
           "DavidHome.Optimizely.JobLogger.Core": "[0.1.0, )",

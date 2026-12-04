@@ -12,12 +12,17 @@ import sys
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+import xml.etree.ElementTree as ET
 import zipfile
 
 
 NUMBER = r"(?:0|[1-9][0-9]*)"
 STABLE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 RELEASE_REF = "refs/heads/release/"
+PACKAGE_IDS = {
+    f"DavidHome.Optimizely.JobLogger.{suffix}"
+    for suffix in ("CMS12", "CMS13", "Core", "Storage.AzureBlob", "Telemetry.ApplicationInsights")
+}
 
 
 def push_kind(event, ref, default_branch, deleted=False):
@@ -61,16 +66,25 @@ def verified_files(feed, manifest_sha, version):
     manifest = (feed / "SHA256SUMS").read_bytes()
     if hashlib.sha256(manifest).hexdigest() != manifest_sha:
         raise ValueError("The downloaded checksum manifest differs from the tested artifact")
+    expected = {f"{name}.{version}.nupkg": name for name in PACKAGE_IDS}
     files = []
     for line in manifest.decode("utf-8").splitlines():
         digest, filename = line.split("  ", 1)
-        if Path(filename).name != filename or not filename.endswith(f".{version}.nupkg"):
+        if Path(filename).name != filename or filename not in expected:
             raise ValueError(f"Unexpected package filename {filename!r}")
         path = feed / filename
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"{filename} differs from the tested package")
+        name = expected[filename]
+        with zipfile.ZipFile(path) as package:
+            if [p for p in package.namelist() if p.endswith(".nuspec")] != [name + ".nuspec"]:
+                raise ValueError(f"{filename} has the wrong nuspec")
+            meta = ET.fromstring(package.read(name + ".nuspec")).find("{*}metadata")
+            if meta is None or meta.findtext("{*}id") != name or meta.findtext("{*}version") != version:
+                raise ValueError(f"{filename} has the wrong NuGet identity")
         files.append(path)
-    if len(set(files)) != 5 or len(files) != 5 or set(files) != set(feed.glob("*.nupkg")):
+    if (len(files) != len(expected) or {p.name for p in files} != set(expected)
+            or set(files) != set(feed.glob("*.nupkg"))):
         raise ValueError("Expected exactly the five tested packages")
     return files
 
