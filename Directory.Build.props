@@ -1,6 +1,5 @@
 <Project>
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>14</LangVersion>
@@ -10,7 +9,7 @@
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryType>git</RepositoryType>
-    <RepositoryUrl>https://git.davidhome.net/web/davidhome-optimizely-joblogger</RepositoryUrl>
+    <RepositoryUrl>https://github.com/ddprince17/davidhome-optimizely-joblogger</RepositoryUrl>
     <PackageProjectUrl>https://www.davidhome.net/</PackageProjectUrl>
     <Copyright>Copyright (c) davidhome.net 2026</Copyright>
     <Deterministic>true</Deterministic>

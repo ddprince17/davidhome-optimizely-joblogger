@@ -50,12 +50,12 @@ public sealed class AzureBlobStorageTests
         return new(name, client ?? _client, new AzureBlobJobLogOptions { ContainerName = _container, PollInterval = TimeSpan.FromMilliseconds(20), StaleRunTimeout = TimeSpan.FromSeconds(10) }, time);
     }
 
-    private static JobRun Run(DateTimeOffset? started = null)
+    private static JobRun Run(DateTimeOffset? started = null, Guid? id = null)
     {
         var now = started ?? DateTimeOffset.UtcNow;
         return new JobRun
         {
-            Id = Guid.CreateVersion7(now),
+            Id = id ?? Guid.NewGuid(),
             JobType = "ImportJob",
             DisplayName = "Import",
             StartedAt = now,
@@ -140,8 +140,8 @@ public sealed class AzureBlobStorageTests
     public async Task ListingUsesDurableNewestFirstPagination()
     {
         var storage = Storage("history");
-        var old = Run(DateTimeOffset.UtcNow.AddMinutes(-5));
-        var latest = Run();
+        var old = Run(DateTimeOffset.FromUnixTimeMilliseconds(0), Guid.Parse("00000000-0000-7fff-bfff-ffffffffffff"));
+        var latest = Run(DateTimeOffset.FromUnixTimeMilliseconds(1), Guid.Parse("00000000-0001-7000-8000-000000000000"));
         await using var oldWriter = await storage.CreateWriterAsync(old);
         await using var latestWriter = await storage.CreateWriterAsync(latest);
         var first = await storage.ListRunsAsync(1);

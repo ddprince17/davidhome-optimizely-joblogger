@@ -1,14 +1,15 @@
 <Project>
-  <Target Name="CopyDavidHomeJobLoggerModule" BeforeTargets="Build;Publish">
-    <Copy SourceFiles="$(MSBuildThisFileDirectory)../contentFiles/any/any/modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip"
-          DestinationFolder="$(MSBuildProjectDirectory)/modules/_protected/DavidHome.Optimizely.JobLogger/" />
-  </Target>
-  <Target Name="PublishDavidHomeJobLoggerModule" BeforeTargets="ComputeFilesToPublish">
-    <ItemGroup>
-      <ResolvedFileToPublish Include="$(MSBuildThisFileDirectory)../contentFiles/any/any/modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip">
-        <RelativePath>modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip</RelativePath>
-        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      </ResolvedFileToPublish>
-    </ItemGroup>
+  <PropertyGroup>
+    <_JobLoggerModulePath>modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip</_JobLoggerModulePath>
+    <_JobLoggerPackageZip>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../contentFiles/any/any/$(_JobLoggerModulePath)'))</_JobLoggerPackageZip>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Remove="$(_JobLoggerModulePath)" />
+    <None Remove="$(_JobLoggerModulePath);$(_JobLoggerPackageZip)" />
+    <None Include="$(_JobLoggerPackageZip)" Link="$(_JobLoggerModulePath)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
+  </ItemGroup>
+  <!-- Optimizely also reads the project content root when the site runs from source. -->
+  <Target Name="CopyDavidHomeJobLoggerModule" BeforeTargets="BeforeBuild;ComputeFilesToPublish">
+    <Copy SourceFiles="$(_JobLoggerPackageZip)" DestinationFiles="$(MSBuildProjectDirectory)/$(_JobLoggerModulePath)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

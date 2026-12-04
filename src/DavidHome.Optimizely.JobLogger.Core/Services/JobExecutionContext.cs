@@ -153,7 +153,7 @@ public sealed class JobExecutionContext : IJobExecution, IDisposable, IAsyncDisp
             var now = _time.GetUtcNow();
             Run = new JobRun
             {
-                Id = Guid.CreateVersion7(),
+                Id = CreateRunId(now),
                 ScheduledJobId = scheduledJobId,
                 JobType = jobType.FullName ?? jobType.Name,
                 DisplayName = displayName ?? jobType.Name,
@@ -161,6 +161,23 @@ public sealed class JobExecutionContext : IJobExecution, IDisposable, IAsyncDisp
                 LastUpdatedAt = now
             };
         }
+    }
+
+    private static Guid CreateRunId(DateTimeOffset timestamp)
+    {
+#if NET9_0_OR_GREATER
+        return Guid.CreateVersion7(timestamp);
+#else
+        // RFC 9562 UUIDv7: 48-bit Unix milliseconds followed by version, variant and random bits.
+        var milliseconds = timestamp.ToUnixTimeMilliseconds();
+        ArgumentOutOfRangeException.ThrowIfNegative(milliseconds);
+        Span<byte> bytes = stackalloc byte[16];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes, milliseconds << 16);
+        System.Security.Cryptography.RandomNumberGenerator.Fill(bytes[6..]);
+        bytes[6] = (byte)((bytes[6] & 0x0f) | 0x70);
+        bytes[8] = (byte)((bytes[8] & 0x3f) | 0x80);
+        return new Guid(bytes, bigEndian: true);
+#endif
     }
 
     private async Task<JobRun> InitializeStorageAsync()

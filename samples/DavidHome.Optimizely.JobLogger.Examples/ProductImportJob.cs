@@ -1,5 +1,9 @@
 using DavidHome.Optimizely.JobLogger.Contracts;
+#if CMS12
+using ScheduledJobAttribute = EPiServer.PlugIn.ScheduledPlugInAttribute;
+#else
 using EPiServer.Scheduler;
+#endif
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -9,14 +13,6 @@ namespace DavidHome.Optimizely.JobLogger.Examples;
 [ScheduledJob(DisplayName = "Product import", GUID = "44ca39ab-3b8b-4f62-a220-d5b5d8839127")]
 public sealed class ProductImportJob(IJobLogger<ProductImportJob> logger, IProductImportService<ProductImportJob> importer) : ReportScheduledJobBase<ProductImportJob>(logger)
 {
-    protected override string JobDisplayName
-    {
-        get
-        {
-            return "Product import";
-        }
-    }
-
     protected override async Task ExecuteJobAsync(CancellationToken cancellationToken)
     {
         var statistics = new ImportStatistics();

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <Description>Azure append blob persistence and cross-instance live streaming for job logs.</Description>
   </PropertyGroup>
   <ItemGroup>

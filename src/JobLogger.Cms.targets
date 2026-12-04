@@ -1,0 +1,35 @@
+<Project>
+  <PropertyGroup>
+    <JobLoggerSource>$(MSBuildThisFileDirectory)DavidHome.Optimizely.JobLogger/</JobLoggerSource>
+    <AssemblyName>DavidHome.Optimizely.JobLogger</AssemblyName>
+    <RootNamespace>DavidHome.Optimizely.JobLogger</RootNamespace>
+    <PackageId>$(MSBuildProjectName)</PackageId>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Frontend/**;ClientResources/**</DefaultItemExcludes>
+    <CmsModuleStage>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/cms-module/</CmsModuleStage>
+    <CmsModuleZip>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/$(AssemblyName).zip</CmsModuleZip>
+    <CmsModulePath>modules/_protected/$(AssemblyName)/$(AssemblyName).zip</CmsModulePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="$(JobLoggerSource)../DavidHome.Optimizely.JobLogger.Core/DavidHome.Optimizely.JobLogger.Core.csproj" />
+    <ProjectReference Include="$(JobLoggerSource)../DavidHome.Optimizely.JobLogger.Storage.AzureBlob/DavidHome.Optimizely.JobLogger.Storage.AzureBlob.csproj" />
+    <PackageReference Include="EPiServer.CMS.UI.Core" />
+    <PackageReference Include="EPiServer.CMS.AspNetCore.Mvc" />
+    <Content Remove="module.config" />
+    <None Include="$(CmsModuleZip)" Link="$(CmsModulePath)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/$(CmsModulePath)" />
+    <None Remove="buildTransitive/$(AssemblyName).targets" />
+    <None Include="$(JobLoggerSource)buildTransitive/$(AssemblyName).targets" Pack="true" PackagePath="buildTransitive/$(PackageId).targets" />
+  </ItemGroup>
+  <Target Name="CreateJobLoggerCmsModule" BeforeTargets="CoreCompile;GenerateNuspec">
+    <Error Condition="!Exists('$(JobLoggerSource)ClientResources/joblogger.js')" Text="Build the Monaco viewer first: run npm ci and npm run build in $(JobLoggerSource)Frontend." />
+    <ItemGroup>
+      <JobLoggerClientFiles Include="$(JobLoggerSource)ClientResources/**/*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(CmsModuleStage)" />
+    <Copy SourceFiles="$(JobLoggerSource)module.config" DestinationFolder="$(CmsModuleStage)" />
+    <XmlPoke XmlInputPath="$(CmsModuleStage)module.config" Query="/module/@clientResourceRelativePath" Value="$(PackageVersion)" />
+    <Copy SourceFiles="@(JobLoggerClientFiles)" DestinationFiles="@(JobLoggerClientFiles->'$(CmsModuleStage)$(PackageVersion)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(CmsModuleStage)" DestinationFile="$(CmsModuleZip)" Overwrite="true" />
+  </Target>
+</Project>

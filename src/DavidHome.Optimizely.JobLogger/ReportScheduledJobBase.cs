@@ -4,6 +4,9 @@ using DavidHome.Optimizely.JobLogger.Contracts;
 using DavidHome.Optimizely.JobLogger.Models;
 using EPiServer.Scheduler;
 using Microsoft.Extensions.Logging;
+#if CMS12
+using ScheduledJobAttribute = EPiServer.PlugIn.ScheduledPlugInAttribute;
+#endif
 
 namespace DavidHome.Optimizely.JobLogger;
 

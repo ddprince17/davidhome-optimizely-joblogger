@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.csproj" /></ItemGroup>
-  <ItemGroup><ProjectReference Include="../../src/DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights/DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights.csproj" /></ItemGroup>
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <DefineConstants Condition="'$(TargetFramework)' == 'net8.0'">$(DefineConstants);CMS12</DefineConstants>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/DavidHome.Optimizely.JobLogger.CMS12/DavidHome.Optimizely.JobLogger.CMS12.csproj" Condition="'$(TargetFramework)' == 'net8.0'" />
+    <ProjectReference Include="../../src/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <ProjectReference Include="../../src/DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights/DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights.csproj" />
+  </ItemGroup>
 </Project>

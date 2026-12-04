@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);CMS12</DefineConstants>
+    <Description>Live and historical scheduled job reports for Optimizely CMS 12, with Monaco and Azure Blob storage.</Description>
+  </PropertyGroup>
+  <Import Project="../JobLogger.Cms.targets" />
+  <ItemGroup>
+    <Compile Include="$(JobLoggerSource)**/*.cs" Exclude="$(JobLoggerSource)bin/**;$(JobLoggerSource)obj/**;$(JobLoggerSource)Frontend/**;$(JobLoggerSource)ClientResources/**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="$(JobLoggerSource)Areas/**/*.cshtml" Exclude="$(JobLoggerSource)Areas/*/Views/Shared/_Layout.cshtml" Link="Areas/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

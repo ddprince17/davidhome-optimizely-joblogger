@@ -3,9 +3,18 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'DavidHome.Optimizely.JobLogger'">
     <PackageVersion Include="EPiServer.CMS.AspNetCore.Mvc" Version="[13.0.0,14.0.0)" />
     <PackageVersion Include="EPiServer.CMS.UI.Core" Version="[13.0.0,14.0.0)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'DavidHome.Optimizely.JobLogger.CMS12'">
+    <PackageVersion Include="EPiServer.CMS.AspNetCore.Mvc" Version="[12.23.2,13.0.0)" />
+    <PackageVersion Include="EPiServer.CMS.UI.Core" Version="[12.17.0,13.0.0)" />
+    <PackageVersion Include="System.Net.Http" Version="4.3.4" />
+    <PackageVersion Include="System.Text.Json" Version="8.0.6" />
+    <PackageVersion Include="System.Text.RegularExpressions" Version="4.3.1" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.27.0" />
     <PackageVersion Include="Microsoft.Extensions.Azure" Version="1.13.1" />
     <PackageVersion Include="Microsoft.ApplicationInsights" Version="2.23.0" />
@@ -13,6 +22,8 @@
     <PackageVersion Include="MSTest.TestAdapter" Version="3.8.3" />
     <PackageVersion Include="MSTest.TestFramework" Version="3.8.3" />
     <PackageVersion Include="MailKit" Version="4.16.0" />
-    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.12" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.13" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <PackageVersion Include="SixLabors.ImageSharp" Version="3.2.0" />
   </ItemGroup>
 </Project>
