@@ -1,14 +1,20 @@
 # DavidHome Optimizely JobLogger
 
-Scheduled job reports for **Optimizely CMS 13 / .NET 10**. A scoped `IJobLogger<TJob>` captures an ordered execution history, forwards ordinary logging calls to Microsoft `ILogger<TJob>`, and writes batches to every registered storage provider. The CMS backoffice includes a read-only Monaco viewer for live and completed executions.
+Scheduled job reports for **Optimizely CMS 12 and 13**. A scoped `IJobLogger<TJob>` captures an ordered execution history, forwards ordinary logging calls to Microsoft `ILogger<TJob>`, and writes batches to every registered storage provider. The CMS backoffice includes a read-only Monaco viewer for live and completed executions.
 
 ## Install and register
 
-The solution produces four NuGet packages:
+Install the package for the site's **CMS major version**. A CMS 12 site targeting .NET 10 still uses the CMS 12 package.
+
+| Site | Install | CMS dependency range |
+| --- | --- | --- |
+| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
+| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger` | CMS MVC and UI Core 13.x |
+
+Both adapters provide the same assembly, namespaces, scheduled job bases, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
 
 | Package | Purpose |
 | --- | --- |
-| `DavidHome.Optimizely.JobLogger` | CMS integration, scheduled job base classes, protected Monaco viewer, and the default Azure provider dependency |
 | `DavidHome.Optimizely.JobLogger.Core` | Logging, execution scopes, templates, models, and storage contracts |
 | `DavidHome.Optimizely.JobLogger.Storage.AzureBlob` | Azure append blob persistence and cross-instance streaming |
 | `DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights` | Optional Application Insights operation scopes using the application's existing telemetry client |
@@ -62,9 +68,11 @@ services.AddDavidHomeJobLogger()
 
 The container is created privately on first use. The configured identity needs permission to create the container and read/write its blobs. All application instances must use the same provider names and backing storage. Keep the application's existing CMS endpoint mapping (`MapContent` and/or its controller mapping).
 
-Grant the **JobLogger / ViewLogs** permission to the CMS roles that should view reports. The **Job logs** menu and the viewer, listing, streaming, and download endpoints enforce that permission and authentication. No Azure credentials or public blob URLs are sent to the browser. The protected CMS module and bundled Monaco assets are included in the package and copied during build/publish.
+Grant the **JobLogger / ViewLogs** permission to the CMS roles that should view reports. The **Job logs** menu and the viewer, listing, streaming, and download endpoints enforce that permission and authentication. No Azure credentials or public blob URLs are sent to the browser. Both packages deploy the module to `modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip` in the site content root, build output and publish directory. A source project reference supplies the same relative path in its build and publish output. When running a project-reference site from source, use the output as its content root or copy the zip into its content root.
 
 ## Implement a scheduled job
+
+Use `EPiServer.Scheduler.ScheduledJobAttribute` on CMS 13, as shown below. On CMS 12 use `EPiServer.PlugIn.ScheduledPlugInAttribute` with the same `DisplayName` and `GUID` values. Both use `ReportScheduledJobBase<TJob>` and the registration above.
 
 ```csharp
 using DavidHome.Optimizely.JobLogger;
@@ -128,7 +136,7 @@ public sealed class ProductImportService<TJob>(IJobLogger<TJob> logger)
 }
 ```
 
-Another job injects `IProductImportService<AnotherJob>`. Each closed service uses its caller's logger. CMS 13 creates a service scope for each execution; all job loggers resolved in that scope share its report, statistics, and token. Use scoped or transient services for work that consumes `IJobLogger<TJob>`. Avoid singleton jobs/services with scoped loggers. Ordinary `ILogger<T>` registrations remain untouched.
+Another job injects `IProductImportService<AnotherJob>`. Each closed service uses its caller's logger. All job loggers resolved in the same execution scope share its report, statistics, and token. Use a fresh scope for each execution when invoking jobs outside CMS, and use scoped or transient services for work that consumes `IJobLogger<TJob>`. Ordinary `ILogger<T>` registrations remain untouched.
 
 The complete, compiled example is in [samples/DavidHome.Optimizely.JobLogger.Examples](samples/DavidHome.Optimizely.JobLogger.Examples).
 
@@ -252,7 +260,7 @@ await logger.Execution.RunInOperationAsync(typeof(MyBackgroundTask), async cance
 
 ## Build and test
 
-Requires the .NET 10 SDK and Node.js/npm. Build the frontend before the solution:
+Use the .NET 10 SDK, the .NET 8 and .NET 10 ASP.NET Core runtimes, and Node.js/npm. Build the frontend once for both CMS adapters.
 
 ```bash
 cd src/DavidHome.Optimizely.JobLogger/Frontend
@@ -260,11 +268,14 @@ npm ci
 npm test
 npm run build
 cd ../../..
-dotnet restore DavidHome.Optimizely.JobLogger.sln
+dotnet restore DavidHome.Optimizely.JobLogger.sln --locked-mode
 dotnet build DavidHome.Optimizely.JobLogger.sln -c Release --no-restore
 dotnet test DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore
 dotnet pack DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restore -o artifacts/packages
+python3 tests/packaging/verify.py artifacts/packages
 ```
+
+The Python 3 package check expects one release in the specified directory. It verifies all five manifests, compares the bundled Monaco files with the frontend build, and restores three fresh web projects. Each project builds, publishes and runs the compiled product import sample with the installed packages.
 
 Azure integration tests are opt-in. Start Azurite's blob service on an unused port, then run:
 
@@ -278,7 +289,7 @@ The optional `tests/browser/viewer-smoke.cjs` check uses Playwright and Chrome t
 
 ## References
 
-- [Optimizely scheduled jobs](https://docs.optimizely.com/cms-12/docs/scheduled-jobs): the documented scheduling model; the implementation targets the actual CMS 13 assemblies and uses the CMS 13 `ScheduledJob` attribute.
+- [Optimizely CMS 12 scheduled jobs](https://docs.optimizely.com/cms-12/docs/scheduled-jobs)
 - [Azure concurrent blob reads/writes](https://learn.microsoft.com/en-us/azure/storage/blobs/concurrency-manage)
 - [Azure append blocks, limits, and conditional replay](https://learn.microsoft.com/en-us/rest/api/storageservices/append-block)
 - [.NET cooperative cancellation](https://learn.microsoft.com/en-us/dotnet/standard/threading/cancellation-in-managed-threads)
