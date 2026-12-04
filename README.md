@@ -13,7 +13,9 @@ Install the package for the site's **CMS major version**. A CMS 12 site targetin
 
 Both adapters provide the same assembly, namespaces, scheduled job bases, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
 
-For a local build, add the package directory to the site's NuGet configuration with `dotnet nuget add source /path/to/packages --name JobLoggerLocal --configfile nuget.config`. Keep the Optimizely and NuGet.org sources for dependencies. If the site uses package source mapping, map `DavidHome.Optimizely.JobLogger*` to `JobLoggerLocal`. Install the adapter with `--version` set to the version in that feed. Stable releases use the default branch's GitVersion number. Other branch builds use a prerelease version such as `0.1.0-ci.4.g0123456789ab`.
+To install a beta from NuGet.org, add `--version <exact-beta-version>` to the site's install command. A branch named `release/0.1.0` publishes numbered versions of the form `0.1.0-beta.N`. The default branch publishes stable versions. Other branches publish commit-specific prereleases such as `0.1.0-ci.4.g0123456789ab`.
+
+For a local build, add the package directory to the site's NuGet configuration with `dotnet nuget add source /path/to/packages --name JobLoggerLocal --configfile nuget.config`. Keep the Optimizely and NuGet.org sources for dependencies. If the site uses package source mapping, map `DavidHome.Optimizely.JobLogger*` to `JobLoggerLocal`. Install the adapter with `--version` set to the version in that feed.
 
 | Package | Purpose |
 | --- | --- |

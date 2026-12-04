@@ -15,26 +15,45 @@ from urllib.request import Request, urlopen
 import zipfile
 
 
+NUMBER = r"(?:0|[1-9][0-9]*)"
+STABLE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
+RELEASE_REF = "refs/heads/release/"
+
+
 def push_kind(event, ref, default_branch, deleted=False):
     if deleted or event != "push" or not ref.startswith("refs/heads/"):
         return None
+    if ref.startswith(RELEASE_REF):
+        return "beta"
     return "default" if ref == f"refs/heads/{default_branch}" else "branch"
 
 
-def version_values(gitversion, sha, kind, tags=()):
+def check_beta(ref, version):
+    base = ref.removeprefix(RELEASE_REF)
+    if not re.fullmatch(STABLE, base) or not re.fullmatch(rf"{re.escape(base)}-beta\.{NUMBER}", version):
+        raise ValueError(f"{ref} requires a numbered beta of its exact branch version, got {version}")
+
+
+def version_values(gitversion, sha, kind, tags=(), *, ref=""):
     if gitversion["Sha"] != sha or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("GitVersion did not evaluate the checked-out event commit")
     version = gitversion["MajorMinorPatch"]
     if kind == "default":
-        numbers = [tag for tag in tags if re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", tag)]
+        numbers = [tag for tag in tags if re.fullmatch(STABLE, tag)]
         if len(numbers) > 1:
             raise ValueError("The release commit has multiple stable version tags")
         if numbers:
             version = numbers[0]
         # A tag resets GitVersion's commit distance. The original and rebuilt stable DLLs must agree.
         return {"version": version, "assembly": f"{version}.0", "file": f"{version}.0"}
-    distance = int(gitversion["CommitsSinceVersionSource"])
-    version += f"-ci.{distance}.g{sha[:12]}"
+    if kind == "beta":
+        if gitversion["BranchName"] != ref.removeprefix("refs/heads/"):
+            raise ValueError("GitVersion did not evaluate the release branch")
+        version = gitversion["SemVer"]
+        check_beta(ref, version)
+    else:
+        distance = int(gitversion["CommitsSinceVersionSource"])
+        version += f"-ci.{distance}.g{sha[:12]}"
     return {"version": version, "assembly": gitversion["AssemblySemVer"], "file": gitversion["AssemblySemFileVer"]}
 
 
@@ -123,7 +142,7 @@ def publish(files, version):
             print(f"{package} {version} already contains the tested payload.")
     for path in pending:
         command = ["dotnet", "nuget", "push", str(path), "--source", "https://api.nuget.org/v3/index.json",
-                   "--api-key", os.environ["NUGET_ORG_API_KEY"]]
+                   "--api-key", os.environ["NUGET_API_KEY"]]
         if subprocess.run(command).returncode:
             # A newly uploaded package may still be indexing. A rerun verifies it before skipping.
             raise RuntimeError(f"NuGet push failed for {path.name}")
@@ -155,12 +174,13 @@ def main():
         cmd.add_argument("feed", type=Path)
     commands.add_parser("release")
     args = parser.parse_args()
-    kind = push_kind(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.environ["DEFAULT_BRANCH"],
+    ref = os.environ["GITHUB_REF"]
+    kind = push_kind(os.environ["GITHUB_EVENT_NAME"], ref, os.environ["DEFAULT_BRANCH"],
                      os.environ.get("EVENT_DELETED") == "true")
     sha = os.environ["GITHUB_SHA"]
     if args.command == "version":
         tags = subprocess.check_output(["git", "tag", "--points-at", sha], text=True).splitlines() if kind == "default" else ()
-        values = version_values(json.loads(args.gitversion.read_text()), sha, kind, tags)
+        values = version_values(json.loads(args.gitversion.read_text()), sha, kind, tags, ref=ref)
         for key, value in values.items():
             print(f"{key}={value}")
         return
@@ -172,6 +192,8 @@ def main():
         return
     if args.command == "publish" and kind is None:
         sys.exit("Publication requires a branch push")
+    if args.command == "publish" and kind == "beta":
+        check_beta(ref, version)
     files = verified_files(args.feed, os.environ["MANIFEST_SHA"], version)
     if args.command == "publish":
         if kind == "default":

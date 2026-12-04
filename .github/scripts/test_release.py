@@ -25,6 +25,7 @@ class ReleaseTests(unittest.TestCase):
     def test_only_branch_pushes_publish_and_only_the_default_branch_is_stable(self):
         for event, ref, expected in (
             ("push", "refs/heads/main", "default"), ("push", "refs/heads/feature/one", "branch"),
+            ("push", "refs/heads/release/0.1.0", "beta"),
             ("pull_request", "refs/pull/1/merge", None), ("pull_request_target", "refs/heads/main", None),
             ("push", "refs/tags/0.1.0", None), ("workflow_dispatch", "refs/heads/main", None),
         ):
@@ -48,6 +49,26 @@ class ReleaseTests(unittest.TestCase):
                          release.version_values(tagged, SHA, "default", ["other", VERSION]))
         with self.assertRaisesRegex(ValueError, "multiple stable"):
             release.version_values(tagged, SHA, "default", [VERSION, "0.1.1"])
+
+    @patch("release.publish")
+    def test_release_branch_refuses_other_versions_and_never_creates_a_release(self, upload):
+        ref = "refs/heads/release/0.1.0"
+        gitversion = {"Sha": SHA, "BranchName": "release/0.1.0", "MajorMinorPatch": VERSION,
+                      "SemVer": "0.1.0-beta.12", "AssemblySemVer": "0.1.0.12", "AssemblySemFileVer": "0.1.0.12"}
+        self.assertEqual(release.version_values(gitversion, SHA, "beta", ref=ref)["version"], gitversion["SemVer"])
+        with self.assertRaisesRegex(ValueError, "release branch"):
+            release.version_values(dict(gitversion, BranchName="main"), SHA, "beta", ref=ref)
+        context = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": ref, "DEFAULT_BRANCH": "main", "GITHUB_SHA": SHA}
+        for version in (VERSION, "0.1.1-beta.12", "0.1.0-ci.12.gabcdef", "0.1.0-beta", "0.1.0-beta.01"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "numbered beta"):
+                release.version_values(dict(gitversion, SemVer=version), SHA, "beta", ref=ref)
+            with patch.dict("os.environ", context | {"PACKAGE_VERSION": version}), \
+                    patch("sys.argv", ["release.py", "publish", "feed"]), self.assertRaisesRegex(ValueError, "numbered beta"):
+                release.main()
+        with patch.dict("os.environ", context | {"PACKAGE_VERSION": gitversion["SemVer"]}), \
+                patch("sys.argv", ["release.py", "release"]), self.assertRaises(SystemExit):
+            release.main()
+        upload.assert_not_called()
 
     def test_five_exact_artifacts_are_required_after_download(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -117,7 +138,7 @@ class ReleaseTests(unittest.TestCase):
             release.main()
         upload.assert_not_called()
 
-    @patch.dict("os.environ", {"NUGET_ORG_API_KEY": "unused-in-test"})
+    @patch.dict("os.environ", {"NUGET_API_KEY": "unused-in-test"})
     @patch("release.subprocess.run")
     @patch("release.published_package")
     def test_retry_pushes_only_missing_packages_and_checks_all_existing_payloads_first(self, get_package, push):

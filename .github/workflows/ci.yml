@@ -193,6 +193,9 @@ jobs:
     needs: [build, alloy, sast, secrets]
     runs-on: ubuntu-24.04
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,12 +208,17 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact }}
           merge-multiple: true
           path: artifacts/packages
+      - name: Sign in to NuGet.org with GitHub OIDC
+        id: nuget_login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
       - name: Publish verified packages to NuGet.org
         env:
           PACKAGE_VERSION: ${{ needs.build.outputs.version }}
           MANIFEST_SHA: ${{ needs.build.outputs.manifest }}
           GH_TOKEN: ${{ github.token }}
-          NUGET_ORG_API_KEY: ${{ secrets.NUGET_ORG_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
         run: python3 .github/scripts/release.py publish artifacts/packages
 
   release:

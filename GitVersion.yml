@@ -8,7 +8,9 @@ branches:
     is-release-branch: true
   release:
     mode: ContinuousDelivery
-    regex: ^release(s)?[/-](?<BranchName>.+)
+    label: beta
+    increment: None
+    regex: '^release/(?<BranchName>\d+\.\d+\.\d+)$'
   hotfix:
     mode: ContinuousDeployment
     label: '{BranchName}'
