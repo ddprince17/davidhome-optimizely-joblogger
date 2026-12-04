@@ -1,6 +1,6 @@
 // Serve the real viewer assets with deterministic fixture data, including a broken SSE connection.
 const { createServer } = require('node:http');
-const { readFile } = require('node:fs/promises');
+const { readFile, mkdir } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { parseArgs } = require('node:util');
@@ -101,9 +101,9 @@ async function main() {
     assert.equal(await page.evaluate(() => window.logXss), undefined);
     await checkLogControls(page, { information: 'Imported product 1', warning: 'Inventory warning', error: 'Critical diagnostic' });
     await checkSummaryAndNarrowLayout(page, 'Imported 3 products');
-    if (process.env.JOBLOGGER_SMOKE_SCREENSHOT) {
-      await page.screenshot({ path: process.env.JOBLOGGER_SMOKE_SCREENSHOT, fullPage: true });
-    }
+    const screenshot = process.env.JOBLOGGER_SMOKE_SCREENSHOT || path.join(root, 'artifacts/joblogger-viewer.png');
+    await mkdir(path.dirname(screenshot), { recursive: true });
+    await page.screenshot({ path: screenshot, fullPage: true });
     const more = page.getByRole('button', { name: 'Load more' });
     await more.click();
     await more.waitFor({ state: 'hidden' });
