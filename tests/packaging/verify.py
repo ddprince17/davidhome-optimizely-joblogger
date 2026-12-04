@@ -47,7 +47,7 @@ def check_module(blob, version, client_files):
                   hashlib.sha256(path.read_bytes()).digest(), name)
 
 
-def inspect_packages(feed):
+def inspect_packages(feed, expected_version, expected_commit):
     frontend = ROOT / "src" / MODULE / "ClientResources"
     client_files = {p.relative_to(frontend).as_posix(): p for p in frontend.rglob("*") if p.is_file()}
     for required in ("joblogger.js", "joblogger.css", "editor.worker.js"):
@@ -61,7 +61,10 @@ def inspect_packages(feed):
             meta = ET.fromstring(package.read(nuspec)).find("{*}metadata")
             name, version = meta.findtext("{*}id"), meta.findtext("{*}version")
             if name not in FRAMEWORKS:
-                continue
+                raise ValueError(f"Unexpected package in release feed: {name}")
+            if expected_version is not None:
+                check(version, expected_version, name + " release version")
+            check(path.name, f"{name}.{version}.nupkg", name + " filename")
             versions.add(version)
             if name in hashes:
                 raise ValueError(f"Use a feed containing one release. Duplicate {name}")
@@ -71,6 +74,8 @@ def inspect_packages(feed):
             repository = meta.find("{*}repository")
             check(repository.get("type"), "git", name + " repository type")
             check(repository.get("url"), "https://github.com/ddprince17/davidhome-optimizely-joblogger", name + " repository URL")
+            if expected_commit is not None:
+                check(repository.get("commit"), expected_commit, name + " repository commit")
             if not meta.findtext("{*}description"):
                 raise ValueError(f"{name} has no description")
             check(meta.find("{*}license").get("type"), "file", name + " license type")
@@ -160,8 +165,12 @@ def check_consumer(folder, tfm, major, release, hashes, modules, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("feed", type=Path, help="Directory containing the five packages from one pack")
-    feed = parser.parse_args().feed.resolve()
-    version, hashes, modules = inspect_packages(feed)
+    parser.add_argument("--version", help="Expected release version in every package")
+    parser.add_argument("--commit", help="Expected source commit in every package")
+    parser.add_argument("--write-checksums", action="store_true", help="Write SHA256SUMS after all consumers pass")
+    args = parser.parse_args()
+    feed = args.feed.resolve()
+    version, hashes, modules = inspect_packages(feed, args.version, args.commit)
     with tempfile.TemporaryDirectory(prefix="joblogger-consumers-") as scratch:
         root = Path(scratch)
         config = ET.parse(ROOT / "nuget.config")
@@ -172,6 +181,9 @@ def main():
         env = dict(os.environ, NUGET_PACKAGES=str(root / "packages"))
         for tfm, major in (("net8.0", 12), ("net10.0", 12), ("net10.0", 13)):
             check_consumer(root / f"CMS{major}-{tfm}", tfm, major, version, hashes, modules, env)
+    if args.write_checksums:
+        lines = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(feed.glob("*.nupkg"))]
+        (feed / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
     print(f"Verified five JobLogger {version} packages and three published consumers.")
 
 

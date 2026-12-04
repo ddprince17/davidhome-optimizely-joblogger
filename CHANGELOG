@@ -1,0 +1,5 @@
+## 0.1.0
+
+- Add scheduled job reports, live Monaco logs, downloads, Azure Blob storage and optional Application Insights operations.
+- Support CMS 12 on .NET 8 and .NET 10 through DavidHome.Optimizely.JobLogger.CMS12. CMS 13 applications on .NET 10 continue to use DavidHome.Optimizely.JobLogger.
+- Deploy the protected viewer and native navigation, including authenticated notifications, with both adapters.

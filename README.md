@@ -13,6 +13,8 @@ Install the package for the site's **CMS major version**. A CMS 12 site targetin
 
 Both adapters provide the same assembly, namespaces, scheduled job bases, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
 
+For a local build, add the package directory to the site's NuGet configuration with `dotnet nuget add source /path/to/packages --name JobLoggerLocal --configfile nuget.config`. Keep the Optimizely and NuGet.org sources for dependencies. If the site uses package source mapping, map `DavidHome.Optimizely.JobLogger*` to `JobLoggerLocal`. Install the adapter with `--version` set to the version in that feed. Stable releases use the default branch's GitVersion number. Other branch builds use a prerelease version such as `0.1.0-ci.4.g0123456789ab`.
+
 | Package | Purpose |
 | --- | --- |
 | `DavidHome.Optimizely.JobLogger.Core` | Logging, execution scopes, templates, models, and storage contracts |
@@ -285,7 +287,20 @@ JOBLOGGER_AZURITE_BLOB_PORT=10010 dotnet test DavidHome.Optimizely.JobLogger.sln
 
 Those tests create and remove uniquely named test containers on the local emulator. They exercise concurrent readers/writers, reconnect cursors, large records across range boundaries, durable pagination, interrupted runs, and lost append responses. Without the environment variable, Azure tests are skipped.
 
-The optional `tests/browser/viewer-smoke.cjs` check uses Playwright and Chrome to test the actual built Monaco viewer against fixture SSE endpoints. Set `JOBLOGGER_PLAYWRIGHT_MODULE` to an installed Playwright module and `JOBLOGGER_CHROME_PATH` to a browser executable, then run `node tests/browser/viewer-smoke.cjs`. It verifies read-only rendering, filtering, reconnect cursors, provider selection, and responsive layout. CMS permission/module integration still requires validation in a configured CMS host.
+Run the deterministic viewer checks against the built Monaco assets with the browser versions locked in `tests/browser`.
+
+```bash
+npm ci --prefix tests/browser
+npm --prefix tests/browser run install:browsers
+npm --prefix tests/browser run smoke -- --browser chromium
+npm --prefix tests/browser run smoke -- --browser firefox
+```
+
+Run `tests/Alloy/run.sh all` for the real CMS matrix. It publishes the official Alloy sites, starts SQL Server and Azurite, and exercises successful and failed scheduled jobs, notifications, history, log streaming, downloads and permission decisions through the native UI in both browsers. The runner also accepts a previously packed local feed. [Alloy setup and commands](tests/Alloy/README.md)
+
+## GitHub builds and releases
+
+Pull requests and branch pushes run the frontend, native unit and Azure tests, both Alloy sites, package consumers, CodeQL and secret detection. The workflow retains the verified five-package feed and TRX reports for seven days. Passing branch pushes publish those same files to NuGet.org. A passing default-branch push also creates a GitHub release at the tested commit using the repository changelog. Tag pushes do not start a workflow. [Release setup and retry rules](CONTRIBUTING.md#release-configuration)
 
 ## References
 
