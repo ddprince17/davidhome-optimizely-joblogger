@@ -18,8 +18,6 @@ class GitVersionTests(unittest.TestCase):
     def test_release_branch_first_beta_retry_and_next_commit(self):
         with tempfile.TemporaryDirectory(prefix="joblogger-gitversion-") as directory:
             repo = Path(directory)
-            (repo / ".config").mkdir()
-            shutil.copy(ROOT / ".config/dotnet-tools.json", repo / ".config")
             shutil.copy(ROOT / "GitVersion.yml", repo)
             env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
 
@@ -32,8 +30,8 @@ class GitVersionTests(unittest.TestCase):
                 ref = f"refs/{branch}" if event == "pull_request" else f"refs/heads/{branch}"
                 runner = env | {"GITHUB_ACTIONS": "true", "GITHUB_WORKSPACE": str(repo), "GITHUB_REF": ref,
                                 "GITHUB_SHA": sha, "GITHUB_EVENT_NAME": event}
-                raw = subprocess.check_output(["dotnet", "tool", "run", "dotnet-gitversion", "--", "/nofetch",
-                                               "/nonormalize", "/nocache", "/output", "json"], cwd=repo, env=runner, text=True)
+                raw = subprocess.check_output(["dotnet", "tool", "run", "dotnet-gitversion", "--", str(repo), "/nofetch",
+                                               "/nonormalize", "/nocache", "/output", "json"], cwd=ROOT, env=runner, text=True)
                 result = json.loads(raw)
                 kind = release.push_kind(event, ref, "main")
                 package = release.version_values(result, sha, kind, git("tag", "--points-at", sha).splitlines(), ref=ref)
