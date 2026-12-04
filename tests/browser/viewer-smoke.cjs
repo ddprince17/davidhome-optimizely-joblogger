@@ -81,7 +81,11 @@ async function main() {
         response.end('complete log download'); return;
       }
       response.writeHead(404); response.end();
-    } catch (error) { response.writeHead(500); response.end(String(error)); }
+    } catch (error) {
+      console.error(error);
+      response.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.end('Viewer fixture request failed.');
+    }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const errors = [];
