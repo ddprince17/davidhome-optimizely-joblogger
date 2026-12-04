@@ -45,10 +45,8 @@ start_host() {
     export ConnectionStrings__EPiServerDB="Server=${sql_address/:/,};Database=JobLoggerAlloy$major;User ID=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True"
     export JOBLOGGER_CMS_MAJOR=$major
     export JOBLOGGER_RELEASE_FILE="$work/release-$major"
-    export JOBLOGGER_ADMIN_USER=alloy.admin@example.test JOBLOGGER_DENIED_USER=alloy.editor@example.test
-    export JOBLOGGER_EDITOR_USER="$JOBLOGGER_DENIED_USER"
+    export JOBLOGGER_ADMIN_USER=alloy.admin@example.test JOBLOGGER_EDITOR_USER=alloy.editor@example.test
     export JOBLOGGER_PASSWORD="Jl1!$(openssl rand -hex 18)"
-    export JOBLOGGER_ADMIN_PASSWORD="$JOBLOGGER_PASSWORD" JOBLOGGER_DENIED_PASSWORD="$JOBLOGGER_PASSWORD"
     local host_log="$logs/cms$major.log"
     (cd "$site" && exec "$dotnet" "Alloy.Cms$major.dll" --urls http://127.0.0.1:0) >"$host_log" 2>&1 &
     host_pid=$!

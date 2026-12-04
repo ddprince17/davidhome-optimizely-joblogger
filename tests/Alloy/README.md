@@ -23,7 +23,9 @@ Both web projects build the MVC models, controllers, views, assets and localizat
 
 ## Testing local package and browser changes
 
-By default the runner archives the current Git commit, builds the Monaco frontend once, and packs Core, Azure Blob storage and the selected CMS adapters into a temporary NuGet feed. It publishes each web host as a NuGet consumer, including `modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip`. Set `JOBLOGGER_SOURCE_REF` to test another local commit and `JOBLOGGER_BROWSER_REF` to use a browser suite from a different local commit.
+By default the runner stages the current working tree, including edits, deletions and new nonignored source and test files. Each run builds the Monaco frontend once, packs Core, Azure Blob storage and the selected CMS adapters into a temporary NuGet feed, and publishes the web projects against those packages. Their publish output includes `modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip`.
+
+Set `JOBLOGGER_SOURCE_REF` to build the production packages from a specific local commit. Set `JOBLOGGER_BROWSER_REF` to select a committed browser suite and its shared UI checks. The host project definitions and lifecycle scripts always come from the current checkout.
 
 ```bash
 JOBLOGGER_SOURCE_REF=feature/cms12-cms13-github \
@@ -37,4 +39,4 @@ For packages already built locally, set `JOBLOGGER_FEED` to their absolute direc
 
 The CMS registers **Alloy inventory audit** and **Alloy failed audit** through its scheduler attribute for each version. The inventory job loads the imported Alloy start page, writes information, warning and error entries, and waits for the browser to create the runner's per-host `JOBLOGGER_RELEASE_FILE`. The file gate makes the live-to-completed transition repeatable. The failed audit throws through the production reporting base class. Both `AzureBlob` and `Archive` write to independent containers in the private emulator.
 
-The runner supplies the two identities and their generated password through `JOBLOGGER_ADMIN_USER`, `JOBLOGGER_DENIED_USER`, `JOBLOGGER_ADMIN_PASSWORD`, `JOBLOGGER_DENIED_PASSWORD` and `JOBLOGGER_PASSWORD`. The admin belongs to WebAdmins, WebEditors and JobLogReaders. The other account belongs to WebEditors. The CMS permission repository grants the production `JobLogger/ViewLogs` permission to JobLogReaders. Both accounts sign in through the site's own CMS login.
+The runner supplies the two identities and their shared, per-run password through `JOBLOGGER_ADMIN_USER`, `JOBLOGGER_EDITOR_USER` and `JOBLOGGER_PASSWORD`. The admin belongs to WebAdmins, WebEditors and JobLogReaders. The other account belongs to WebEditors. The CMS permission repository grants the production `JobLogger/ViewLogs` permission to JobLogReaders. Both accounts sign in through the site's own CMS login.

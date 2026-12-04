@@ -15,6 +15,7 @@ logs=$(mktemp -d "${JOBLOGGER_LOGS_PARENT:-${TMPDIR:-/tmp}}/joblogger-alloy-logs
 work=$(mktemp -d "${TMPDIR:-/tmp}/joblogger-alloy.XXXXXXXX")
 echo "Verification logs: $logs"
 source "$here/services.sh"
+source "$here/stage.sh"
 cleanup() {
     local status=$?
     if stop_services; then
@@ -55,14 +56,21 @@ for major in "${majors[@]}"; do
     fi
 done
 
-# Archive the exact local production tree so building or packing cannot modify a developer's checkout.
+# Stage production sources before building the frontend or packing the adapters.
 if [[ -z ${JOBLOGGER_FEED:-} ]]; then
-    sha=$(git -C "$repo" rev-parse --verify "${JOBLOGGER_SOURCE_REF:-HEAD}^{commit}")
     export JOBLOGGER_FEED="$work/feed"
-    version="0.1.0-alloy.g${sha:0:12}"
     mkdir -p "$work/source" "$JOBLOGGER_FEED"
-    git -C "$repo" archive "$sha" | tar -xC "$work/source"
-    printf 'JobLogger package source %s\n' "$sha" | tee "$logs/packages.log"
+    if [[ -n ${JOBLOGGER_SOURCE_REF:-} ]]; then
+        sha=$(git -C "$repo" rev-parse --verify "$JOBLOGGER_SOURCE_REF^{commit}")
+        git -C "$repo" archive "$sha" | tar -xC "$work/source"
+        version="0.1.0-alloy.g${sha:0:12}"
+        source_label="$sha"
+    else
+        stage_working_tree "$repo" "$work/source"
+        version="0.1.0-alloy.w$(openssl rand -hex 8)"
+        source_label="working tree at $(git -C "$repo" rev-parse HEAD)"
+    fi
+    printf 'JobLogger package source %s\n' "$source_label" | tee "$logs/packages.log"
     adapter=DavidHome.Optimizely.JobLogger
     frontend="$work/source/src/$adapter/Frontend"
     logged "$logs/packages.log" npm ci --prefix "$frontend" --no-audit --no-fund
@@ -73,7 +81,7 @@ if [[ -z ${JOBLOGGER_FEED:-} ]]; then
     done
     for name in "${projects[@]}"; do
         project="$work/source/src/$name/$name.csproj"
-        [[ -f $project ]] || { echo "Missing $name at $sha. Set JOBLOGGER_SOURCE_REF to the adapter commit." >&2; exit 1; }
+        [[ -f $project ]] || { echo "Missing $name in $source_label. Set JOBLOGGER_SOURCE_REF to the adapter commit." >&2; exit 1; }
         logged "$logs/packages.log" "$dotnet" pack "$project" -c Release -o "$JOBLOGGER_FEED" \
             "-p:PackageVersion=$version" "${restore_args[@]}"
     done
@@ -82,28 +90,22 @@ else
     version=${JOBLOGGER_PACKAGE_VERSION:?Set JOBLOGGER_PACKAGE_VERSION when using an existing local feed}
 fi
 
-# Run against the sibling browser worker's commit or the integrated working tree.
-shared_ui=src/DavidHome.Optimizely.JobLogger/Frontend/test/viewer.browser.cjs
+# Host definitions always come from this checkout. The browser suite can also be pinned independently.
+stage_working_tree "$repo" "$work" tests/Alloy
+shared_ui=src/DavidHome.Optimizely.JobLogger/Frontend/test
 if [[ -n ${JOBLOGGER_BROWSER_REF:-} ]]; then
     browser_sha=$(git -C "$repo" rev-parse --verify "$JOBLOGGER_BROWSER_REF^{commit}")
     echo "Browser scenario source $browser_sha"
     git -C "$repo" archive "$browser_sha" tests/browser "$shared_ui" | tar -xC "$work"
 else
-    mkdir -p "$work/tests/browser" "$work/$(dirname "$shared_ui")"
-    tar -C "$repo/tests/browser" --exclude=node_modules --exclude=test-results --exclude=playwright-report -cf - . | tar -xC "$work/tests/browser"
-    cp "$repo/$shared_ui" "$work/$shared_ui"
+    stage_working_tree "$repo" "$work" tests/browser "$shared_ui"
 fi
 browser="$work/tests/browser"
 logged "$logs/browser-install.log" npm ci --prefix "$browser" --no-audit --no-fund
 logged "$logs/browser-install.log" npm --prefix "$browser" run install:browsers
 
-mkdir -p "$work/hosts/Shared"
-cp "$here/AlloyHost.props" "$work/hosts/"
-cp "$here"/Shared/*.cs "$work/hosts/Shared/"
 for major in "${majors[@]}"; do
-    host="$work/hosts/Cms$major"
-    mkdir -p "$host"
-    cp "$here/Cms$major/Alloy.Cms$major.csproj" "$host/"
+    host="$work/tests/Alloy/Cms$major"
     if [[ $major == 12 ]]; then
         template=1.7.2
         digest=69d028cb5bd9dbfeeee9e2401da7bacdaceff2f70bf6e0628e7731ae6496ae5c
@@ -120,7 +122,7 @@ for major in "${majors[@]}"; do
     logged "$log" "$dotnet" new install "$archive" --debug:custom-hive "$hive"
     logged "$log" "$dotnet" new epi-alloy-mvc --name Alloy --output "$host/Site" --no-update-check --debug:custom-hive "$hive"
     project="$host/Alloy.Cms$major.csproj"
-    logged "$log" "$dotnet" restore "$project" --configfile "$here/NuGet.Config" "-p:JobLoggerPackageVersion=$version" "${restore_args[@]}"
+    logged "$log" "$dotnet" restore "$project" --configfile "$work/tests/Alloy/NuGet.Config" "-p:JobLoggerPackageVersion=$version" "${restore_args[@]}"
     logged "$log" "$dotnet" publish "$project" --no-restore -c Release -o "$work/site$major" "-p:JobLoggerPackageVersion=$version"
     module=modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip
     [[ -s "$work/site$major/$module" && -s "$work/site$major/App_Data/DefaultSiteContent.episerverdata" ]] || {
