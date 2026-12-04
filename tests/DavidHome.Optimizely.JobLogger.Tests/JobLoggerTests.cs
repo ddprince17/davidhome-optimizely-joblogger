@@ -32,6 +32,35 @@ public sealed class JobLoggerTests
     }
 
     [TestMethod]
+    public async Task ExecutionIdsEncodeTheirStartTimeAndRetainRandomnessWithinAMillisecond()
+    {
+        var services = new ServiceCollection();
+        var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(0x0123456789ab);
+        services.AddSingleton<TimeProvider>(new FixedTimeProvider(timestamp));
+        services.AddSingleton<IJobLogStorage>(new TestStorage());
+        services.AddJobLoggerCore();
+        await using var provider = services.BuildServiceProvider();
+        await using var first = provider.CreateAsyncScope();
+        await using var second = provider.CreateAsyncScope();
+        var a = await first.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA));
+        var b = await second.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA));
+        Assert.AreNotEqual(a.Id, b.Id);
+        foreach (var run in new[] { a, b })
+        {
+            Assert.AreEqual(timestamp, run.StartedAt);
+            StringAssert.Matches(run.Id.ToString("D"), new("^01234567-89ab-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"));
+        }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
+    }
+
+    [TestMethod]
     public async Task ScopesSeparateConcurrentRunsOfTheSameJob()
     {
         var storage = new TestStorage();

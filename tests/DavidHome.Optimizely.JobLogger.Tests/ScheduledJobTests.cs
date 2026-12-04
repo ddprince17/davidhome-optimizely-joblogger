@@ -3,12 +3,19 @@ using DavidHome.Optimizely.JobLogger.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+#if NET8_0
+using ScheduledJobAttribute = EPiServer.PlugIn.ScheduledPlugInAttribute;
+#else
+using ScheduledJobAttribute = EPiServer.Scheduler.ScheduledJobAttribute;
+#endif
 
 namespace DavidHome.Optimizely.JobLogger.Tests;
 
 [TestClass]
 public sealed class ScheduledJobTests
 {
+    private const string CatalogJobId = "f11a286f-ebd0-42d8-a52d-1051c9391dea";
+
     [TestMethod]
     public async Task CompletionPublishesOneLinkAndRendersStatisticsBeforeReleasingThem()
     {
@@ -16,7 +23,7 @@ public sealed class ScheduledJobTests
         await using var services = JobLoggerTests.CreateServices(storage);
         await using var scope = services.CreateAsyncScope();
         var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<SuccessfulJob>>();
-        var job = new SuccessfulJob(logger);
+        var job = new SuccessfulJob(logger) { ScheduledJobId = Guid.Parse(CatalogJobId) };
         var statuses = new List<string>();
         job.StatusChanged += (_, args) => statuses.Add(args.Message);
         var summary = await Task.Run(job.Execute);
@@ -27,7 +34,10 @@ public sealed class ScheduledJobTests
         Assert.IsTrue(summary.Contains("<br />Execution:", StringComparison.Ordinal));
         Assert.IsTrue(summary.Contains("View logs (Test)", StringComparison.Ordinal));
         Assert.IsNull(logger.Statistics);
-        Assert.AreEqual(JobRunOutcome.Succeeded, storage.Runs[logger.ExecutionId!.Value].Outcome);
+        var run = storage.Runs[logger.ExecutionId!.Value];
+        Assert.AreEqual(JobRunOutcome.Succeeded, run.Outcome);
+        Assert.AreEqual("Catalog import", run.DisplayName);
+        Assert.AreEqual(Guid.Parse(CatalogJobId), run.ScheduledJobId);
     }
 
     [TestMethod]
@@ -110,6 +120,7 @@ public sealed class ScheduledJobTests
         Assert.AreEqual(JobRunOutcome.Failed, storage.Runs[run.Id].Outcome);
     }
 
+    [ScheduledJob(DisplayName = "Catalog import", GUID = CatalogJobId)]
     private sealed class SuccessfulJob(IJobLogger<SuccessfulJob> logger) : ReportScheduledJobBase<SuccessfulJob>(logger)
     {
         protected override Task ExecuteJobAsync(CancellationToken cancellationToken)

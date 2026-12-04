@@ -1,0 +1,179 @@
+"""Verify one local JobLogger release and run its sample with each supported binding."""
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[2]
+MODULE = "DavidHome.Optimizely.JobLogger"
+CMS12 = MODULE + ".CMS12"
+CORE = MODULE + ".Core"
+AZURE = MODULE + ".Storage.AzureBlob"
+TELEMETRY = MODULE + ".Telemetry.ApplicationInsights"
+MODULE_PATH = f"modules/_protected/{MODULE}/{MODULE}.zip"
+FRAMEWORKS = {
+    MODULE: {"net10.0"},
+    CMS12: {"net8.0"},
+    **{name: {"net8.0", "net10.0"} for name in (CORE, AZURE, TELEMETRY)},
+}
+INTERNAL_DEPS = {MODULE: (CORE, AZURE), CMS12: (CORE, AZURE), CORE: (), AZURE: (CORE,), TELEMETRY: (CORE,)}
+
+
+def check(actual, expected, label):
+    if actual != expected:
+        raise ValueError(f"{label}: expected {expected!r}, got {actual!r}")
+
+
+def check_module(blob, version, client_files):
+    with zipfile.ZipFile(io.BytesIO(blob)) as module:
+        manifest = ET.fromstring(module.read("module.config"))
+        check(manifest.get("name"), MODULE, "Module name")
+        check(manifest.get("clientResourceRelativePath"), version, "Client resource version")
+        check(manifest.find("assemblies/add").get("assembly"), MODULE, "Module assembly")
+        files = {item.filename for item in module.infolist() if not item.is_dir()}
+        check(files, {"module.config"} | {f"{version}/{name}" for name in client_files}, "Module contents")
+        for name, path in client_files.items():
+            check(hashlib.sha256(module.read(f"{version}/{name}")).digest(),
+                  hashlib.sha256(path.read_bytes()).digest(), name)
+
+
+def inspect_packages(feed):
+    frontend = ROOT / "src" / MODULE / "ClientResources"
+    client_files = {p.relative_to(frontend).as_posix(): p for p in frontend.rglob("*") if p.is_file()}
+    for required in ("joblogger.js", "joblogger.css", "editor.worker.js"):
+        if required not in client_files:
+            raise ValueError(f"Build the frontend first. Missing {required}")
+
+    versions, hashes, modules = set(), {}, {}
+    for path in sorted(feed.glob("*.nupkg")):
+        with zipfile.ZipFile(path) as package:
+            nuspec, = (n for n in package.namelist() if n.endswith(".nuspec"))
+            meta = ET.fromstring(package.read(nuspec)).find("{*}metadata")
+            name, version = meta.findtext("{*}id"), meta.findtext("{*}version")
+            if name not in FRAMEWORKS:
+                continue
+            versions.add(version)
+            if name in hashes:
+                raise ValueError(f"Use a feed containing one release. Duplicate {name}")
+            hashes[name] = base64.b64encode(hashlib.sha512(path.read_bytes()).digest()).decode()
+            check(meta.findtext("{*}authors"), "ddprince", name + " authors")
+            check(meta.findtext("{*}projectUrl"), "https://www.davidhome.net/", name + " project URL")
+            repository = meta.find("{*}repository")
+            check(repository.get("type"), "git", name + " repository type")
+            check(repository.get("url"), "https://github.com/ddprince17/davidhome-optimizely-joblogger", name + " repository URL")
+            if not meta.findtext("{*}description"):
+                raise ValueError(f"{name} has no description")
+            check(meta.find("{*}license").get("type"), "file", name + " license type")
+            for tag, filename in (("readme", "README.md"), ("license", "LICENSE")):
+                check(meta.findtext("{*}" + tag), filename, name + " " + tag)
+                check(package.read(filename) == (ROOT / filename).read_bytes(), True, name + " " + filename)
+            adapter = name in (MODULE, CMS12)
+            assembly = MODULE if adapter else name
+            libs = {n for n in package.namelist() if n.startswith("lib/") and n.endswith(".dll")}
+            check(libs, {f"lib/{tfm}/{assembly}.dll" for tfm in FRAMEWORKS[name]}, name + " libraries")
+            groups = meta.findall("{*}dependencies/{*}group")
+            check({g.get("targetFramework") for g in groups}, FRAMEWORKS[name], name + " dependency groups")
+            for group in groups:
+                deps = {d.get("id"): d.get("version") for d in group}
+                check({n: v for n, v in deps.items() if n.startswith(MODULE)},
+                      {n: version for n in INTERNAL_DEPS[name]}, name + " release dependencies")
+                cms = {n: v for n, v in deps.items() if n.lower().startswith("episerver.")}
+                if adapter:
+                    major = 12 if name == CMS12 else 13
+                    check(set(cms), {"EPiServer.CMS.AspNetCore.Mvc", "EPiServer.CMS.UI.Core"}, name + " CMS dependencies")
+                    for dep, bounds in cms.items():
+                        if not bounds.startswith(f"[{major}.") or not bounds.endswith(f", {major + 1}.0.0)"):
+                            raise ValueError(f"{name}: unexpected {dep} range {bounds}")
+                elif cms:
+                    raise ValueError(f"{name} introduced CMS dependencies: {cms}")
+            if adapter:
+                package.getinfo(f"buildTransitive/{name}.targets")
+                blob = package.read("contentFiles/any/any/" + MODULE_PATH)
+                check_module(blob, version, client_files)
+                modules[name] = hashlib.sha256(blob).digest()
+    check(set(hashes), set(FRAMEWORKS), "Release packages")
+    if len(versions) != 1:
+        raise ValueError(f"Expected one release version, got {versions}")
+    return versions.pop(), hashes, modules
+
+
+def check_consumer(folder, tfm, major, release, hashes, modules, env):
+    folder.mkdir()
+    adapter = CMS12 if major == 12 else MODULE
+    project = folder / "Consumer.csproj"
+    project.write_text(f"""<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>{tfm}</TargetFramework>
+    <DefineConstants>CMS{major}</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAuditMode>all</NuGetAuditMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="{adapter}" Version="[{release}]" />
+    <PackageReference Include="{TELEMETRY}" Version="[{release}]" />
+  </ItemGroup>
+</Project>
+""", encoding="utf-8")
+    shutil.copy(ROOT / "tests/packaging/Program.cs", folder)
+    shutil.copy(ROOT / "samples" / (MODULE + ".Examples") / "ProductImportJob.cs", folder)
+    shutil.copy(ROOT / "tests" / (MODULE + ".Tests") / "TestStorage.cs", folder)
+
+    def dotnet(*args):
+        subprocess.run(["dotnet", *args], cwd=folder, env=env, check=True)
+
+    dotnet("restore", "--configfile", str(folder.parent / "nuget.config"))
+    assets = json.loads((folder / "obj/project.assets.json").read_text())
+    target = assets["targets"][tfm]
+    resolved = {k.split("/")[0].lower(): k for k in target}
+    for cms_pkg in ("EPiServer.CMS.AspNetCore.Mvc", "EPiServer.CMS.Core", "EPiServer.CMS.UI.Core"):
+        key = resolved[cms_pkg.lower()]
+        check(int(key.split("/")[1].split(".")[0]), major, f"{tfm} {key}")
+    for name in (adapter, CORE, AZURE, TELEMETRY):
+        key = resolved[name.lower()]
+        check(assets["libraries"][key]["sha512"], hashes[name], key + " restored package hash")
+        lib_tfm, assembly = ("net8.0" if name == CMS12 else tfm), (MODULE if name == adapter else name)
+        for kind in ("compile", "runtime"):
+            check(set(target[key][kind]), {f"lib/{lib_tfm}/{assembly}.dll"}, f"{key} {kind}")
+
+    dotnet("build", "-c", "Release", "--no-restore")
+    output = folder / "bin/Release" / tfm
+    published = folder.parent / (folder.name + "-publish")
+    dotnet("publish", "-c", "Release", "--no-build", "--no-restore", "-o", str(published))
+    for root in (folder, output, published):
+        check(hashlib.sha256((root / MODULE_PATH).read_bytes()).digest(), modules[adapter], f"{root} deployed module")
+    dotnet(str(published / "Consumer.dll"), str(major))
+    print(f"{tfm} restored {adapter} with {resolved['episerver.cms.aspnetcore.mvc']} and {resolved['episerver.cms.ui.core']}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("feed", type=Path, help="Directory containing the five packages from one pack")
+    feed = parser.parse_args().feed.resolve()
+    version, hashes, modules = inspect_packages(feed)
+    with tempfile.TemporaryDirectory(prefix="joblogger-consumers-") as scratch:
+        root = Path(scratch)
+        config = ET.parse(ROOT / "nuget.config")
+        ET.SubElement(config.find("packageSources"), "add", key="joblogger", value=str(feed))
+        mapping = ET.SubElement(config.find("packageSourceMapping"), "packageSource", key="joblogger")
+        ET.SubElement(mapping, "package", pattern=MODULE + "*")
+        config.write(root / "nuget.config", encoding="utf-8", xml_declaration=True)
+        env = dict(os.environ, NUGET_PACKAGES=str(root / "packages"))
+        for tfm, major in (("net8.0", 12), ("net10.0", 12), ("net10.0", 13)):
+            check_consumer(root / f"CMS{major}-{tfm}", tfm, major, version, hashes, modules, env)
+    print(f"Verified five JobLogger {version} packages and three published consumers.")
+
+
+if __name__ == "__main__":
+    main()
