@@ -61,6 +61,30 @@ public sealed class JobOperationTests
     }
 
     [TestMethod]
+    public async Task DifferentJobsInOneScopeKeepTheirOwnTelemetry()
+    {
+        using var fixture = new TelemetryFixture();
+        await using var services = CreateServices(fixture.Client);
+        await using var scope = services.CreateAsyncScope();
+        var successful = scope.ServiceProvider.GetRequiredService<IJobLogger<SuccessfulJob>>();
+        var failed = scope.ServiceProvider.GetRequiredService<IJobLogger<FailedJob>>();
+
+        await Task.WhenAll(Task.Run(new SuccessfulJob(successful).Execute),
+            Assert.ThrowsExceptionAsync<JobExecutionException>(() => Task.Run(new FailedJob(failed).Execute)));
+
+        var requests = fixture.Channel.Items.OfType<RequestTelemetry>().ToDictionary(r => r.Properties["JobExecutionId"]);
+        var success = requests[successful.ExecutionId!.Value.ToString()];
+        var failure = requests[failed.ExecutionId!.Value.ToString()];
+        Assert.AreNotEqual(success.Context.Operation.Id, failure.Context.Operation.Id);
+        var traces = fixture.Channel.Items.OfType<TraceTelemetry>().Where(t => t.Message.StartsWith("job trace", StringComparison.Ordinal)).ToArray();
+        Assert.AreEqual(2, traces.Length);
+        Assert.IsTrue(traces.All(t => t.Context.Operation.ParentId == success.Id));
+        var exception = fixture.Channel.Items.OfType<ExceptionTelemetry>().Single();
+        Assert.AreEqual(failure.Id, exception.Context.Operation.ParentId);
+        Assert.AreEqual(failed.ExecutionId.Value.ToString(), exception.Properties["JobExecutionId"]);
+    }
+
+    [TestMethod]
     public async Task UnhandledExceptionIsAttachedToFailedOperationAndPreservedForCms()
     {
         using var fixture = new TelemetryFixture();
@@ -137,7 +161,7 @@ public sealed class JobOperationTests
         services.AddScoped<IJobOperationProvider>(_ => new RecordingProvider("last", events, failComplete: true));
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        var execution = scope.ServiceProvider.GetRequiredService<IJobExecution>();
+        var execution = scope.ServiceProvider.GetRequiredService<IJobLogger<SuccessfulJob>>().Execution;
         await execution.BeginAsync(typeof(SuccessfulJob));
         var run = await execution.RunInOperationAsync(_ => execution.CompleteAsync(JobRunOutcome.Succeeded));
         Assert.AreEqual(JobRunOutcome.Succeeded, run.Outcome);

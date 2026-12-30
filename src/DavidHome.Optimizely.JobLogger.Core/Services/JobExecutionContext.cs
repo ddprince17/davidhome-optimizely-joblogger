@@ -6,8 +6,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace DavidHome.Optimizely.JobLogger.Services;
-/// <summary>One context per DI scope, shared by all closed generic job loggers in that scope.</summary>
-public sealed class JobExecutionContext : IJobExecution, IDisposable, IAsyncDisposable
+
+/// <summary>Owns the log queue, writers, statistics and cancellation for one job type in a DI scope.</summary>
+public sealed class JobExecutionContext<TJob> : IJobExecution, IDisposable, IAsyncDisposable
 {
     private sealed class StorageState(IJobLogStorage storage)
     {
@@ -38,7 +39,7 @@ public sealed class JobExecutionContext : IJobExecution, IDisposable, IAsyncDisp
     private readonly object _gate = new();
     private readonly JobLoggerOptions _options;
     private readonly StorageState[] _storage;
-    private readonly ILogger<JobExecutionContext> _diagnostics;
+    private readonly ILogger<JobExecutionContext<TJob>> _diagnostics;
     private readonly TimeProvider _time;
     private readonly IJobLogUrlProvider? _urls;
     private readonly IJobOperationProvider[] _operationProviders;
@@ -54,7 +55,7 @@ public sealed class JobExecutionContext : IJobExecution, IDisposable, IAsyncDisp
     private bool _finished;
     private bool _disposed;
     private volatile bool _accepting;
-    public JobExecutionContext(IEnumerable<IJobLogStorage> storage, IOptions<JobLoggerOptions> options, ILogger<JobExecutionContext> diagnostics, TimeProvider time, IJobLogUrlProvider? urls = null, IHostApplicationLifetime? lifetime = null, IEnumerable<IJobOperationProvider>? operationProviders = null)
+    public JobExecutionContext(IEnumerable<IJobLogStorage> storage, IOptions<JobLoggerOptions> options, ILogger<JobExecutionContext<TJob>> diagnostics, TimeProvider time, IJobLogUrlProvider? urls = null, IHostApplicationLifetime? lifetime = null, IEnumerable<IJobOperationProvider>? operationProviders = null)
     {
         _options = options.Value;
         _storage = storage.Select(s => new StorageState(s)).ToArray();
@@ -131,12 +132,17 @@ public sealed class JobExecutionContext : IJobExecution, IDisposable, IAsyncDisp
     private void CreateRun(Type jobType, Guid? scheduledJobId, string? displayName)
     {
         ArgumentNullException.ThrowIfNull(jobType);
+        if (jobType != typeof(TJob))
+        {
+            throw new ArgumentException($"This logger can only start executions of {typeof(TJob).FullName}.", nameof(jobType));
+        }
+
         lock (_gate)
         {
             EnsureMutable();
             if (_begun)
             {
-                throw new InvalidOperationException("Each execution requires a new service scope.");
+                throw new InvalidOperationException("Each execution of the same job type requires a new service scope.");
             }
 
             if (_storage.Length == 0)

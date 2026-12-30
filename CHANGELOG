@@ -1,5 +1,6 @@
 ## 0.1.0
 
+- Starting in beta.29, use ReportScheduledJobBase<TJob> and IJobLogger<TJob> with the concrete job type. Each job type now has its own logs, statistics and cancellation token within a DI scope. Rebuild consumers and use logger.Execution for direct access to the execution.
 - Open the running job from the native CMS 12 and 13 status link and stream to read-only Monaco without waiting for the history listing.
 - Keep CMS navigation available when opening a report directly, including links saved by earlier versions.
 - Keep the job host's local date, time and UTC offset in each entry. Highlight log levels and wrap long messages in the viewer.

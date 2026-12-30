@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace DavidHome.Optimizely.JobLogger.Services;
 
-public sealed class JobLogger<TJob>(ILogger<TJob> logger, JobExecutionContext context) : IJobLogger<TJob>
+public sealed class JobLogger<TJob>(ILogger<TJob> logger, JobExecutionContext<TJob> context) : IJobLogger<TJob>
 {
     public object? Statistics
     {

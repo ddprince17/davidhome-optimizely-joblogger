@@ -42,8 +42,8 @@ public sealed class JobLoggerTests
         await using var provider = services.BuildServiceProvider();
         await using var first = provider.CreateAsyncScope();
         await using var second = provider.CreateAsyncScope();
-        var a = await first.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA));
-        var b = await second.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA));
+        var a = await first.ServiceProvider.GetRequiredService<IJobLogger<JobA>>().Execution.BeginAsync(typeof(JobA));
+        var b = await second.ServiceProvider.GetRequiredService<IJobLogger<JobA>>().Execution.BeginAsync(typeof(JobA));
         Assert.AreNotEqual(a.Id, b.Id);
         foreach (var run in new[] { a, b })
         {
@@ -126,6 +126,29 @@ public sealed class JobLoggerTests
         Assert.IsFalse(storage.Entries[reports[1].Id].Any(e => e.Message == "first execution"));
         Assert.IsNull(a.Statistics);
         Assert.IsNull(b.Statistics);
+    }
+
+    [TestMethod]
+    public async Task AnIdleJobLoggerCannotWriteIntoAnotherJobsReport()
+    {
+        var storage = new TestStorage();
+        await using var services = CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var active = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        var idle = scope.ServiceProvider.GetRequiredService<IJobLogger<JobB>>();
+
+        await active.Execution.BeginAsync(typeof(JobA));
+        using (idle.BeginScope("Idle scope"))
+        {
+            idle.LogWarning("Unrelated warning");
+            active.LogInformation("Active job");
+        }
+
+        var report = await active.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+        var entries = storage.Entries[report.Id];
+        Assert.IsFalse(entries.Any(entry => entry.Message == "Unrelated warning"));
+        Assert.AreEqual(0, entries.Single(entry => entry.Message == "Active job").Scopes.Count);
+        Assert.IsNull(idle.ExecutionId);
     }
 
     [TestMethod]
@@ -226,13 +249,24 @@ public sealed class JobLoggerTests
     }
 
     [TestMethod]
-    public async Task ReusingAnExecutionScopeIsRejected()
+    public async Task ALoggerCannotStartAnExecutionForAnotherJobType()
     {
         await using var services = CreateServices(new TestStorage());
         await using var scope = services.CreateAsyncScope();
-        var execution = scope.ServiceProvider.GetRequiredService<IJobExecution>();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+        await Assert.ThrowsExceptionAsync<ArgumentException>(() => logger.Execution.BeginAsync(typeof(JobB)));
+        Assert.IsNull(logger.ExecutionId);
+        Assert.IsFalse(logger is IJobLogger<object>);
+    }
+
+    [TestMethod]
+    public async Task ReusingAnExecutionScopeForTheSameJobTypeIsRejected()
+    {
+        await using var services = CreateServices(new TestStorage());
+        await using var scope = services.CreateAsyncScope();
+        var execution = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>().Execution;
         await execution.BeginAsync(typeof(JobA));
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => execution.BeginAsync(typeof(JobB)));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => execution.BeginAsync(typeof(JobA)));
         await execution.CompleteAsync(JobRunOutcome.Succeeded);
     }
 
@@ -241,10 +275,10 @@ public sealed class JobLoggerTests
     {
         await using var noStorage = CreateServices();
         await using var empty = noStorage.CreateAsyncScope();
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => empty.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA)));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => empty.ServiceProvider.GetRequiredService<IJobLogger<JobA>>().Execution.BeginAsync(typeof(JobA)));
         await using var duplicates = CreateServices(new TestStorage("same"), new TestStorage("same"));
         await using var duplicateScope = duplicates.CreateAsyncScope();
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => duplicateScope.ServiceProvider.GetRequiredService<IJobExecution>().BeginAsync(typeof(JobA)));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => duplicateScope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>().Execution.BeginAsync(typeof(JobA)));
     }
 
     [TestMethod]

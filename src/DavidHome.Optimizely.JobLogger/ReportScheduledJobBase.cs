@@ -11,21 +11,31 @@ using ScheduledJobAttribute = EPiServer.PlugIn.ScheduledPlugInAttribute;
 namespace DavidHome.Optimizely.JobLogger;
 
 /// <summary>Runs one stoppable CMS job and records a live and historical execution report.</summary>
-public abstract class ReportScheduledJobBase : ScheduledJobBase
+/// <typeparam name="TJob">The concrete scheduled job type, also used by its participating services.</typeparam>
+public abstract class ReportScheduledJobBase<TJob> : ScheduledJobBase
+    where TJob : ReportScheduledJobBase<TJob>
 {
     private int _executed;
 
     /// <summary>Initializes a job using the logger resolved in this execution's service scope.</summary>
-    /// <param name="logger">The scoped job logger.</param>
-    protected ReportScheduledJobBase(IJobLogger logger)
+    /// <param name="logger">The scoped logger for the concrete job type.</param>
+    /// <exception cref="InvalidOperationException">The job specified another job's type argument.</exception>
+    protected ReportScheduledJobBase(IJobLogger<TJob> logger)
     {
         ArgumentNullException.ThrowIfNull(logger);
+        // The recursive constraint alone still allows AnotherJob : ReportScheduledJobBase<SomeJob>.
+        var jobType = GetType();
+        if (jobType != typeof(TJob))
+        {
+            throw new InvalidOperationException($"{jobType.Name} must derive from ReportScheduledJobBase<{jobType.Name}> and use its own logger.");
+        }
+
         Logger = logger;
         IsStoppable = true;
     }
 
-    /// <summary>Gets the logger shared with other services in the execution scope.</summary>
-    protected IJobLogger Logger
+    /// <summary>Gets the logger shared with services using the same job type in this scope.</summary>
+    protected IJobLogger<TJob> Logger
     {
         get;
     }
@@ -44,7 +54,7 @@ public abstract class ReportScheduledJobBase : ScheduledJobBase
     {
         get
         {
-            return GetType().GetCustomAttribute<ScheduledJobAttribute>()?.DisplayName ?? GetType().Name;
+            return typeof(TJob).GetCustomAttribute<ScheduledJobAttribute>()?.DisplayName ?? typeof(TJob).Name;
         }
     }
 
@@ -64,7 +74,7 @@ public abstract class ReportScheduledJobBase : ScheduledJobBase
         }
 
         // ScheduledJobBase exposes a synchronous entry point on both CMS versions.
-        return Logger.Execution.RunInOperationAsync(GetType(), ExecuteWithinOperationAsync,
+        return Logger.Execution.RunInOperationAsync(typeof(TJob), ExecuteWithinOperationAsync,
             ScheduledJobId == Guid.Empty ? null : ScheduledJobId, JobDisplayName).GetAwaiter().GetResult();
     }
 
@@ -171,15 +181,6 @@ public abstract class ReportScheduledJobBase : ScheduledJobBase
         { /* The report logger captures before forwarding to an external Microsoft logger. */
         }
     }
-}
-
-/// <summary>Inject a typed logger and implement only the asynchronous scheduled work.</summary>
-/// <typeparam name="TJob">The concrete scheduled job type.</typeparam>
-/// <param name="logger">The scoped logger for this job type.</param>
-public abstract class ReportScheduledJobBase<TJob>(IJobLogger<TJob> logger) : ReportScheduledJobBase(logger)
-{
-    /// <summary>Gets the logger for this job and its execution scope.</summary>
-    protected new IJobLogger<TJob> Logger { get; } = logger;
 }
 
 /// <summary>Marks an execution as failed while preserving its report in CMS history.</summary>

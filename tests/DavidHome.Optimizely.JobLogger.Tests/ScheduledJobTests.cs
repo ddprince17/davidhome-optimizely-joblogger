@@ -132,6 +132,79 @@ public sealed class ScheduledJobTests
     }
 
     [TestMethod]
+    public async Task AJobCannotClaimAnotherJobsLogger()
+    {
+        await using var services = JobLoggerTests.CreateServices(new TestStorage());
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<FirstJob>>();
+        var error = Assert.ThrowsException<InvalidOperationException>(() => new MismatchedJob(logger));
+        StringAssert.Contains(error.Message, "ReportScheduledJobBase<MismatchedJob>");
+        Assert.IsNull(logger.ExecutionId);
+        Assert.IsFalse(logger.CancellationToken.IsCancellationRequested);
+    }
+
+    [TestMethod]
+    public async Task StoppingOneJobInASharedScopeLeavesTheOtherJobRunning()
+    {
+        var storage = new TestStorage();
+        await using var services = JobLoggerTests.CreateServices(storage);
+        await using var scope = services.CreateAsyncScope();
+        var first = scope.ServiceProvider.GetRequiredService<IJobLogger<FirstJob>>();
+        var second = scope.ServiceProvider.GetRequiredService<IJobLogger<SecondJob>>();
+        var stopped = new FirstJob(first);
+        var running = new SecondJob(second);
+        var firstStatuses = new List<string>();
+        var secondStatuses = new List<string>();
+        stopped.StatusChanged += (_, args) => firstStatuses.Add(args.Message);
+        running.StatusChanged += (_, args) => secondStatuses.Add(args.Message);
+        var timeout = TimeSpan.FromSeconds(10);
+
+        var firstTask = Task.Run(stopped.Execute);
+        var secondTask = Task.Run(running.Execute);
+        try
+        {
+            await Task.WhenAll(stopped.Started.Task, running.Started.Task).WaitAsync(timeout);
+            Assert.AreNotSame(first.Execution, second.Execution);
+            Assert.AreNotEqual(first.ExecutionId, second.ExecutionId);
+            Assert.AreNotEqual(first.CancellationToken, second.CancellationToken);
+
+            stopped.Stop();
+            var firstSummary = await firstTask.WaitAsync(timeout);
+            StringAssert.Contains(firstSummary, "Cancelled: Processed FirstJob");
+            Assert.IsFalse(second.CancellationToken.IsCancellationRequested);
+            Assert.AreEqual(JobRunOutcome.Running, second.Execution.Run!.Outcome);
+            Assert.IsNull(first.Statistics);
+            Assert.IsNotNull(second.Statistics);
+            running.Release.SetResult();
+            var secondSummary = await secondTask.WaitAsync(timeout);
+            StringAssert.Contains(secondSummary, "Succeeded: Processed SecondJob");
+
+            Assert.AreEqual(2, storage.Runs.Count);
+            AssertReport<FirstJob>(first, firstStatuses, firstSummary, JobRunOutcome.Cancelled);
+            AssertReport<SecondJob>(second, secondStatuses, secondSummary, JobRunOutcome.Succeeded);
+        }
+        finally
+        {
+            stopped.Release.TrySetResult();
+            running.Release.TrySetResult();
+            await Task.WhenAll(firstTask, secondTask).WaitAsync(timeout);
+        }
+
+        void AssertReport<TJob>(IJobLogger<TJob> logger, List<string> statuses, string summary, JobRunOutcome outcome)
+        {
+            var id = logger.ExecutionId!.Value;
+            Assert.AreEqual($"View live job logs: /joblogs/{id}?storage=Test", statuses.Single());
+            StringAssert.Contains(summary, $"href=\"/joblogs/{id}?storage=Test\"");
+            Assert.AreEqual(outcome, storage.Runs[id].Outcome);
+            var entries = storage.Entries[id];
+            Assert.IsTrue(entries.All(entry => entry.Category == typeof(TJob).FullName));
+            Assert.IsTrue(entries.Any(entry => entry.Message == $"Working on {typeof(TJob).Name}"));
+            CollectionAssert.AreEqual(Enumerable.Range(1, entries.Count).Select(i => (long)i).ToArray(),
+                entries.Select(entry => entry.Sequence).ToArray());
+        }
+    }
+
+    [TestMethod]
     public async Task StopBeforeExecutePreventsTheJobBodyFromStarting()
     {
         var storage = new TestStorage();
@@ -203,6 +276,38 @@ public sealed class ScheduledJobTests
         {
             throw new InvalidOperationException("No module route.");
         }
+    }
+
+    private abstract class WaitingJob<TJob>(IJobLogger<TJob> logger) : ReportScheduledJobBase<TJob>(logger)
+        where TJob : WaitingJob<TJob>
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task ExecuteJobAsync(CancellationToken cancellationToken)
+        {
+            Logger.Statistics = new
+            {
+                Name = typeof(TJob).Name
+            };
+            Logger.SummaryTemplate = "Processed {{Name}}";
+            Logger.LogInformation("Working on {Job}", typeof(TJob).Name);
+            Started.SetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            Logger.LogInformation("Completed {Job}", typeof(TJob).Name);
+        }
+    }
+
+    private sealed class FirstJob(IJobLogger<FirstJob> logger) : WaitingJob<FirstJob>(logger)
+    {
+    }
+
+    private sealed class SecondJob(IJobLogger<SecondJob> logger) : WaitingJob<SecondJob>(logger)
+    {
+    }
+
+    private sealed class MismatchedJob(IJobLogger<FirstJob> logger) : WaitingJob<FirstJob>(logger)
+    {
     }
 
     private sealed class MinimalJob(IJobLogger<MinimalJob> logger) : ReportScheduledJobBase<MinimalJob>(logger)

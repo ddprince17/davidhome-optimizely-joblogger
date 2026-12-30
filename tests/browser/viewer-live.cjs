@@ -115,17 +115,22 @@ async function selectNewExecution(viewer, listUrl, knownIds, job, outcome) {
   return run.id;
 }
 
-async function checkDownload(viewer, id) {
-  // A filtered view must still download the complete, ordered, persisted execution.
-  await viewer.getByRole('combobox', { name: 'Level' }).selectOption('Error');
-  await logLine(viewer, messages.error).waitFor();
-  await logLine(viewer, messages.information).waitFor({ state: 'detached' });
+async function readDownload(viewer, id) {
   const [download] = await Promise.all([
     viewer.waitForEvent('download'),
     viewer.getByRole('link', { name: 'Download logs' }).click()
   ]);
   assert.equal(download.suggestedFilename(), 'job-' + id + '.log');
-  const text = await readFile(await download.path(), 'utf8');
+  return readFile(await download.path(), 'utf8');
+}
+
+async function checkDownload(viewer, id) {
+  // A filtered view must still download the complete, ordered, persisted execution.
+  await viewer.getByRole('combobox', { name: 'Level' }).selectOption('Error');
+  await logLine(viewer, messages.error).waitFor();
+  await logLine(viewer, messages.information).waitFor({ state: 'detached' });
+  const text = await readDownload(viewer, id);
+  assert.doesNotMatch(text, /Alloy audit failure|FailedAudit/);
   let previous = -1;
   for (const marker of [messages.information, messages.warning, messages.error, finished, summary, 'Execution: ' + id]) {
     const position = text.indexOf(marker);
@@ -156,7 +161,31 @@ async function openLiveReport(scheduler, site) {
   return { page, id };
 }
 
-async function verifyInventory(scheduler, site, endpoints) {
+async function verifyConcurrentFailure(viewer, site, listUrl, previous) {
+  const scheduler = await viewer.context().newPage();
+  try {
+    await startJob(scheduler, site, failed);
+    const id = await selectNewExecution(viewer, listUrl, previous, failed, 'Failed');
+    await logLine(viewer, 'Alloy audit failure').waitFor();
+    await expect(viewer.locator('#jl-summary')).toContainText('Failed');
+    const text = await readDownload(viewer, id);
+    assert.match(text, /Alloy audit failure/);
+    assert.doesNotMatch(text, /Inventory scan|InventoryAudit|Rejected inventory row/);
+    const row = await historyRow(scheduler, id, 'Failed');
+    await expect(row).toContainText('Failed: Alloy audit failure <em>row 7</em>');
+    await expect(row.locator('em')).toHaveCount(0);
+    for (const name of ['AzureBlob', 'Archive']) {
+      await expect(row).toContainText(name + ': saved');
+      await expect(row.getByRole('link', { name: 'View logs (' + name + ')' })).toHaveAttribute('href', new RegExp('id=' + id + '&storage=' + name + '$'));
+    }
+    await expect(viewer.locator('#jl-error')).toBeHidden();
+    return id;
+  } finally {
+    await scheduler.close();
+  }
+}
+
+async function verifyInventory(scheduler, site, endpoints, listViewer) {
   const list = async () => {
     const response = await scheduler.request.get(executionUrl(endpoints.list));
     assert.equal(response.status(), 200);
@@ -183,6 +212,13 @@ async function verifyInventory(scheduler, site, endpoints) {
     const follow = viewer.getByRole('checkbox', { name: 'Follow output' });
     await expect(follow).toBeChecked();
     await follow.uncheck();
+
+    // Fail a different job while this viewer is following the still-running inventory audit.
+    const failureId = await verifyConcurrentFailure(listViewer, site, endpoints.list, previous);
+    assert.notEqual(failureId, id);
+    await expect(viewer.locator('#jl-details')).toContainText(id);
+    await expect(viewer.locator('#jl-status')).toHaveText('Running');
+    await expect(logLine(viewer, 'Alloy audit failure')).toHaveCount(0);
 
     // This message only exists after the viewer has rendered earlier entries. Turning
     // off auto-scroll must not pause delivery or require a reload to see new output.
@@ -370,30 +406,15 @@ async function exercise(browser, site, passed) {
   assert.deepEqual(errors, [], 'Viewer and native shell navigation must initialize without script or resource errors');
   passed('Native notification bell loads and refreshes its authenticated store');
   const scheduler = await context.newPage();
-  const id = await verifyInventory(scheduler, site, endpoints);
+  const id = await verifyInventory(scheduler, site, endpoints, viewer);
+  passed('Concurrent failed audit has independent Monaco output, saved logs and CMS history');
   passed('Native status link opens ' + id + ', live logs, completion, filtering and both full downloads');
 
   const bookmark = await reopenFromHistory(scheduler, id);
   passed('Native scheduled history reopens the exact completed Archive report');
   await verifyStop(context, site, id);
   passed('Native Stop cancels a fresh run and streams its final report');
-  const previous = new Set((await refreshExecutions(viewer, endpoints.list)).map(run => run.id));
-  // Open the second job's details in its own tab. The native scheduler retains its selected history tab.
-  const failureScheduler = await context.newPage();
-  await startJob(failureScheduler, site, failed);
-  const failureId = await selectNewExecution(viewer, endpoints.list, previous, failed, 'Failed');
-  await logLine(viewer, 'Alloy audit failure').waitFor();
-  await expect(viewer.locator('#jl-summary')).toContainText('Failed');
-  const failedRow = await historyRow(failureScheduler, failureId, 'Failed');
-  await expect(failedRow).toContainText('Failed: Alloy audit failure <em>row 7</em>');
-  await expect(failedRow.locator('em')).toHaveCount(0);
-  for (const name of ['AzureBlob', 'Archive']) {
-    await expect(failedRow).toContainText(name + ': saved');
-    await expect(failedRow.getByRole('link', { name: 'View logs (' + name + ')' })).toHaveAttribute('href', new RegExp('id=' + failureId + '&storage=' + name + '$'));
-  }
-  await expect(viewer.locator('#jl-error')).toBeHidden();
   assert.deepEqual(errors, [], 'Viewer and native shell navigation must remain free of script or resource errors');
-  passed('Native failed execution ' + failureId + ', exception in Monaco and CMS history outcome');
 
   const outsider = await browser.newContext({ baseURL: site.origin, viewport: { width: 1440, height: 1050 } });
   const editor = await outsider.newPage();

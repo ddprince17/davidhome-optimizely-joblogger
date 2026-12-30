@@ -8,12 +8,14 @@ Install the package for the site's **CMS major version**. A CMS 12 site targetin
 
 | Site | Install | CMS dependency range |
 | --- | --- | --- |
-| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.28` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
-| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.28` | CMS MVC and UI Core 13.x |
+| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.29` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
+| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.29` | CMS MVC and UI Core 13.x |
 
-Both adapters provide the same assembly, namespaces, scheduled job bases, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
+Both adapters provide the same assembly, namespaces, scheduled job base, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
 
-**Upgrading a CMS 13 site from beta.24 or beta.25.** Run `dotnet remove package DavidHome.Optimizely.JobLogger` in the CMS web project, then run the CMS 13 install command above. If you use Central Package Management, update the package ID in `Directory.Packages.props` as well. Align any direct JobLogger package references to the same version. Run `dotnet restore` and commit the refreshed `packages.lock.json` if your project uses locked restore. Existing job classes, registration and viewer permissions work with the new reference.
+**Upgrading to beta.29.** Rebuild your jobs and services with the updated packages. Replace the non-generic `ReportScheduledJobBase` with `ReportScheduledJobBase<MyJob>` and inject `IJobLogger<MyJob>`, using the concrete job class for both type arguments. Keep the same type in helpers because `IJobLogger<TJob>` is now invariant. Code that previously injected `IJobExecution` or `JobExecutionContext` directly should use the typed logger's `Execution` property.
+
+**Upgrading a CMS 13 site from beta.24 or beta.25.** Run `dotnet remove package DavidHome.Optimizely.JobLogger` in the CMS web project, then run the CMS 13 install command above. If you use Central Package Management, update the package ID in `Directory.Packages.props` as well. Align any direct JobLogger package references to the same version. Run `dotnet restore` and commit the refreshed `packages.lock.json` if your project uses locked restore. Service registration and viewer permissions stay the same.
 
 For another release, use its exact version in the install command. A branch named `release/0.1.0` publishes numbered versions of the form `0.1.0-beta.N`. The default branch publishes stable versions. Other branches publish commit-specific prereleases such as `0.1.0-ci.4.g0123456789ab`.
 
@@ -145,7 +147,9 @@ public sealed class ProductImportService<TJob>(IJobLogger<TJob> logger)
 }
 ```
 
-Another job injects `IProductImportService<AnotherJob>`. Each closed service uses its caller's logger. All job loggers resolved in the same execution scope share its report, statistics, and token. Use a fresh scope for each execution when invoking jobs outside CMS, and use scoped or transient services for work that consumes `IJobLogger<TJob>`. Ordinary `ILogger<T>` registrations remain untouched.
+Another job injects `IProductImportService<AnotherJob>`. In a single DI scope, all consumers of `IJobLogger<ProductImportJob>` share the import's report, statistics, and cancellation token. `IJobLogger<AnotherJob>` has its own execution, even if both jobs run concurrently in that scope. The logger requires the exact job type.
+
+When invoking jobs outside CMS, create a fresh scope for every run, including concurrent runs of the same job type. Use scoped or transient services for work that consumes `IJobLogger<TJob>`. Ordinary `ILogger<T>` registrations remain untouched.
 
 The complete, compiled example is in [samples/DavidHome.Optimizely.JobLogger.Examples](samples/DavidHome.Optimizely.JobLogger.Examples).
 
@@ -160,7 +164,7 @@ Logger.SummaryTemplate = "Imported {{Imported}} products.";
 statistics.Imported = await importer.ImportAsync(cancellationToken);
 ```
 
-Assign a fresh statistics object inside each execution. It is available through `IJobLogger.Statistics` to services in that scope and is released after summary rendering on success, cancellation, failure, or scope cleanup. The consumer controls synchronization if multiple tasks mutate it. The object is never serialized; the resulting summary text is persisted.
+Assign a fresh statistics object inside each execution. Services using the same scoped `IJobLogger<TJob>` can access it through `Statistics`. The logger releases it after summary rendering on success, cancellation, failure, or scope cleanup. The consumer controls synchronization if multiple tasks mutate it. Only the resulting summary text is persisted.
 
 Supported placeholders include `{{Imported}}` and `{{Counts.Errors}}`. Public properties, public fields, string-keyed dictionaries, and `IReadOnlyDictionary<string, object?>` are supported. Values use `ToString()`. Missing or null values become empty text. Names are case-sensitive. Expressions and method calls are not evaluated. A throwing getter produces a failed report and still releases the object.
 
@@ -252,7 +256,7 @@ The bounded queue applies backpressure when full rather than silently dropping e
 
 ## Other background executions
 
-Reference the Core package and create an explicit service scope for each execution. Resolve the logger and participating services from that scope, then run work and `CompleteAsync` inside `RunInOperationAsync` to start the execution and use the registered operation providers:
+Reference the Core package and create an explicit service scope for each execution. Resolve `IJobLogger<MyBackgroundTask>` and participating services from that scope. Pass the matching task type to `RunInOperationAsync` and call `CompleteAsync` inside the operation.
 
 ```csharp
 await logger.Execution.RunInOperationAsync(typeof(MyBackgroundTask), async cancellationToken =>
@@ -274,7 +278,7 @@ await logger.Execution.RunInOperationAsync(typeof(MyBackgroundTask), async cance
 });
 ```
 
-`RequestCancellation()` signals the shared token. Disposing an unfinished scope records an interrupted report and releases statistics. Register `IJobLogUrlProvider` if your background work needs viewer links.
+`logger.Execution.RequestCancellation()` signals that job's token. Disposing an unfinished scope records an interrupted report and releases statistics. Register `IJobLogUrlProvider` if your background work needs viewer links.
 
 ## Build and test
 

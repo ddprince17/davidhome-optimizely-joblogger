@@ -63,8 +63,7 @@ public static class JobLoggerServiceCollectionExtensions
         services.AddLogging();
         builder.AddOptions(JobLoggerOptions.SectionName, configure).Validate(o => o.QueueCapacity > 0 && o.BatchSize > 0 && o.BatchSize <= o.QueueCapacity, "Invalid logging queue or batch size.").Validate(o => o.MaxEntryCharacters is > 0 and <= 65_536, "MaxEntryCharacters must be between 1 and 65536.").Validate(o => o.FlushInterval > TimeSpan.Zero && o.HeartbeatInterval > TimeSpan.Zero && o.StorageOperationTimeout > TimeSpan.Zero, "Logging intervals and timeouts must be positive.").ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddScoped<JobExecutionContext>();
-        services.TryAddScoped<IJobExecution>(sp => sp.GetRequiredService<JobExecutionContext>());
+        services.TryAddScoped(typeof(JobExecutionContext<>));
         services.TryAddScoped(typeof(IJobLogger<>), typeof(JobLogger<>));
         // ILogger<T> remains the application's normal logger, preventing circular resolution.
         return builder;
