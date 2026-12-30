@@ -1,9 +1,9 @@
 // The CMS 12 and 13 scheduled job details screens render currentStatusMessage as text.
 // Match only the viewer in this protected module, even with a custom CMS path prefix.
-const viewerPath = new URL('../JobLogs/Index/', document.currentScript.src).pathname;
+const viewerPath = new URL('../JobLogs/Index', document.currentScript.src).pathname;
 const label = 'View live job logs';
 const prefix = ' - ' + label + ': ';
-const runAndStorage = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\?storage=(?:[\w.~\-]|%[\da-f]{2})+$/i;
+const runAndStorage = /^\?id=[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}&storage=(?:[\w.~\-]|%[\da-f]{2})+$/i;
 
 function linkStatus() {
   for (const span of document.querySelectorAll('span')) {

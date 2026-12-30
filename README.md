@@ -8,8 +8,8 @@ Install the package for the site's **CMS major version**. A CMS 12 site targetin
 
 | Site | Install | CMS dependency range |
 | --- | --- | --- |
-| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.27` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
-| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.27` | CMS MVC and UI Core 13.x |
+| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.28` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
+| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.28` | CMS MVC and UI Core 13.x |
 
 Both adapters provide the same assembly, namespaces, scheduled job bases, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
 
@@ -113,7 +113,7 @@ Entries start with the job host's local timestamp and UTC offset (equivalent to 
 
 The default summary shows the outcome, execution ID, confirmed entry count per provider, and links to the saved copies. Failed work is logged and reported to CMS through `JobExecutionException` so the History row is marked **Failed** and includes the summary. Cancellation produces a **Cancelled** report.
 
-When handling `JobExecutionException` in code, use `OriginalException` to inspect the failure or `GetBaseException()` for its root cause. Starting with beta.27, `InnerException` stays empty because CMS appends its message as unencoded HTML. The original exception is still logged and available to telemetry.
+When handling `JobExecutionException` in code, use `OriginalException` to inspect the failure or `GetBaseException()` for its root cause. Starting with beta.28, `InnerException` stays empty because CMS appends its message as unencoded HTML. The original exception is still logged and available to telemetry.
 
 A storage failure is reported separately and does not change the business outcome. If the first provider fails to initialize, the live link uses the first available provider. History offers links only for providers that saved output.
 

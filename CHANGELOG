@@ -1,6 +1,7 @@
 ## 0.1.0
 
 - Open the running job from the native CMS 12 and 13 status link and stream to read-only Monaco without waiting for the history listing.
+- Keep CMS navigation available when opening a report directly, including links saved by earlier versions.
 - Keep the job host's local date, time and UTC offset in each entry. Highlight log levels and wrap long messages in the viewer.
 - Report storage failures separately, link to available logs and retain the outcome when the viewer URL cannot be generated.
 - Keep exception text encoded in CMS history. Read the underlying failure through JobExecutionException.OriginalException or GetBaseException() because CMS renders InnerException.Message as HTML.

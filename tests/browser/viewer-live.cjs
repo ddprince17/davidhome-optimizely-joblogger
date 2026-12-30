@@ -144,14 +144,15 @@ async function openLiveReport(scheduler, site) {
   await expect(link).toHaveCount(1);
   const url = new URL(await link.getAttribute('href'), site.origin);
   assert.equal(url.origin, site.origin);
-  const id = url.pathname.split('/').pop();
+  const id = url.searchParams.get('id');
   assert.match(id, /^[\da-f-]{36}$/i);
-  assert.equal(url.pathname, site.prefix + '/DavidHome.Optimizely.JobLogger/JobLogs/Index/' + id);
+  assert.equal(url.pathname, site.prefix + '/DavidHome.Optimizely.JobLogger/JobLogs/Index');
   assert.equal(url.searchParams.get('storage'), 'AzureBlob');
   const [page] = await Promise.all([scheduler.context().waitForEvent('page'), link.click()]);
   await expect(page.locator('#jl-status')).toHaveText('Running', { timeout: runTimeout });
   await expect(page.locator('#jl-details')).toContainText(id);
   await expect(page.locator('#jl-title')).toHaveText(inventory.name);
+  await expect(page.locator('.epi-side-bar-navigation a[href]').first()).toBeVisible({ timeout: runTimeout });
   return { page, id };
 }
 
@@ -281,7 +282,14 @@ async function reopenFromHistory(scheduler, id) {
     await expect(report.getByRole('combobox', { name: 'Storage provider' })).toHaveValue('Archive');
     await expect(report.locator('#jl-details')).toContainText(id);
     await logLine(report, finished).waitFor();
-    return report.url();
+    await expect(report.locator('.epi-side-bar-navigation a[href]').first()).toBeVisible({ timeout: runTimeout });
+    const bookmark = new URL(report.url());
+    // Previous versions stored the execution ID in the path. Those history links must still open the same viewer.
+    await report.goto(bookmark.pathname + '/' + id + '?storage=Archive');
+    await expect(report).toHaveURL(bookmark.href);
+    await expect(report.locator('#jl-details')).toContainText(id);
+    await logLine(report, finished).waitFor();
+    return bookmark.href;
   } finally {
     await report.close();
   }
@@ -381,7 +389,7 @@ async function exercise(browser, site, passed) {
   await expect(failedRow.locator('em')).toHaveCount(0);
   for (const name of ['AzureBlob', 'Archive']) {
     await expect(failedRow).toContainText(name + ': saved');
-    await expect(failedRow.getByRole('link', { name: 'View logs (' + name + ')' })).toHaveAttribute('href', new RegExp(failureId + '\\?storage=' + name + '$'));
+    await expect(failedRow.getByRole('link', { name: 'View logs (' + name + ')' })).toHaveAttribute('href', new RegExp('id=' + failureId + '&storage=' + name + '$'));
   }
   await expect(viewer.locator('#jl-error')).toBeHidden();
   assert.deepEqual(errors, [], 'Viewer and native shell navigation must remain free of script or resource errors');

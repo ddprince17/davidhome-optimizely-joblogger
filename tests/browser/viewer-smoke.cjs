@@ -136,7 +136,7 @@ async function main() {
     assert.equal(await page.locator('#jl-runs button').count(), 1);
 
     await page.goto(new URL('/admin', page.url()).href);
-    const relative = modulePath + 'JobLogs/Index/' + liveId + '?storage=Primary%20%26%20Archive';
+    const relative = modulePath + 'JobLogs/Index?id=' + liveId + '&storage=Primary%20%28Azure%29%20%26%20Archive';
     await page.locator('#status').evaluate((element, path) => {
       element.textContent = ' - View live job logs: ' + path;
     }, relative);
@@ -145,6 +145,7 @@ async function main() {
     const liveLink = page.getByRole('link', { name: 'View live job logs' });
     await liveLink.waitFor();
     assert.equal(await liveLink.getAttribute('href'), new URL(relative, page.url()).href);
+    assert.equal(new URL(await liveLink.getAttribute('href')).searchParams.get('storage'), 'Primary (Azure) & Archive');
     assert.equal(await liveLink.getAttribute('rel'), 'noopener');
     assert.equal(await page.locator('a').count(), 1);
     assert.deepEqual(errors, []);

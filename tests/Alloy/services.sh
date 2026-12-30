@@ -6,7 +6,8 @@ start_services() {
     local blob_key
     blob_key=$(openssl rand -base64 48)
     export AZURITE_ACCOUNTS="joblogger:$blob_key"
-    local sql_image=mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+    # Pin a versioned build (2022-CU28-GDR1-ubuntu-22.04). Digests unique to 2022-latest can disappear.
+    local sql_image=mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
     local blob_image=mcr.microsoft.com/azure-storage/azurite@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
     docker run -d --cidfile "$work/sql.cid" --label "$label" --hostname jobloggersql -p 127.0.0.1::1433 \
         --mount type=volume,destination=/var/opt/mssql \

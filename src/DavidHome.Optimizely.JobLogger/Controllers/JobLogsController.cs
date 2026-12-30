@@ -3,6 +3,7 @@ using System.Text.Json;
 using DavidHome.Optimizely.JobLogger.Contracts;
 using DavidHome.Optimizely.JobLogger.Models;
 using DavidHome.Optimizely.JobLogger.Plugin;
+using DavidHome.Optimizely.JobLogger.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -25,6 +26,12 @@ public sealed class JobLogsController(IEnumerable<IJobLogStorage> storage, ILogg
     [HttpGet]
     public IActionResult Index(Guid? id = null, string? storage = null)
     {
+        // History entries from previous releases contain /Index/{id} links.
+        if (id.HasValue && Request.RouteValues.ContainsKey("id"))
+        {
+            return LocalRedirect(CmsJobLogUrlProvider.ViewerPath(id, storage));
+        }
+
         return View(new JobLogsViewModel(_storage.Select(s => s.Name).ToArray(), storage ?? _storage.FirstOrDefault()?.Name, id));
     }
 
