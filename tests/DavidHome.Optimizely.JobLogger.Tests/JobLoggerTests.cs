@@ -52,8 +52,45 @@ public sealed class JobLoggerTests
         }
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    [TestMethod]
+    public async Task EveryEntryPreservesTheWritersLocalOffsetWhileRunMetadataStaysInUtc()
     {
+        var now = new DateTimeOffset(2026, 12, 30, 22, 45, 0, TimeSpan.Zero);
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Job host", TimeSpan.FromHours(5.5), "Local", "Local");
+        var storage = new TestStorage();
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(new FixedTimeProvider(now, zone));
+        services.AddSingleton<IJobLogStorage>(storage);
+        services.AddJobLoggerCore(options => options.FlushInterval = TimeSpan.FromMilliseconds(5));
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<JobA>>();
+
+        await logger.Execution.BeginAsync(typeof(JobA));
+        logger.LogWarning("Delayed");
+        logger.LogError("Rejected");
+        var run = await logger.Execution.CompleteAsync(JobRunOutcome.Succeeded);
+
+        Assert.AreEqual(TimeSpan.Zero, run.StartedAt.Offset);
+        var entries = storage.Entries[run.Id];
+        CollectionAssert.AreEqual(new[] { LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Information },
+            entries.Select(entry => entry.Level).ToArray());
+        foreach (var entry in entries)
+        {
+            Assert.IsTrue(now.ToOffset(zone.BaseUtcOffset).EqualsExact(entry.Timestamp));
+        }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now, TimeZoneInfo? zone = null) : TimeProvider
+    {
+        public override TimeZoneInfo LocalTimeZone
+        {
+            get
+            {
+                return zone ?? TimeZoneInfo.Utc;
+            }
+        }
+
         public override DateTimeOffset GetUtcNow()
         {
             return now;

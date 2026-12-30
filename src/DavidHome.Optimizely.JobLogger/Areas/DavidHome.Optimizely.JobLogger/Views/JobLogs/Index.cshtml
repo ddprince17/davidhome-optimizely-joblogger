@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="@Paths.ToClientResource(typeof(JobLogsController), "joblogger.css")" />
 <main class="jl-app" aria-label="Scheduled job logs">
     <header class="jl-header">
-        <div><p class="jl-eyebrow">SCHEDULED JOBS</p><h1>Job logs</h1><p class="jl-subtitle">Follow an execution or revisit its report.</p></div>
+        <h1>Job logs</h1>
         <label class="jl-storage">Storage <select id="jl-storage" aria-label="Storage provider"></select></label>
     </header>
     <p id="jl-error" class="jl-error" role="alert" hidden></p>
@@ -30,7 +30,7 @@
         <section class="jl-viewer" aria-label="Execution log viewer">
             <header class="jl-run-heading">
                 <div><h2 id="jl-title">Select an execution</h2><p id="jl-details">Live logs and completed reports appear here.</p></div>
-                <span id="jl-status" class="jl-status">Ready</span>
+                <span id="jl-status" class="jl-status" role="status">Ready</span>
             </header>
             <div class="jl-toolbar">
                 <label>Level <select id="jl-level"><option value="all">All levels</option><option value="Warning">Warning and above</option><option value="Error">Error and above</option></select></label>

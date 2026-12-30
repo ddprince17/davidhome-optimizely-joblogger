@@ -68,13 +68,13 @@ public sealed class JobOperationTests
         await using var scope = services.CreateAsyncScope();
         var job = new FailedJob(scope.ServiceProvider.GetRequiredService<IJobLogger<FailedJob>>());
         var exception = await Assert.ThrowsExceptionAsync<JobExecutionException>(() => Task.Run(job.Execute));
-        Assert.IsInstanceOfType<InvalidOperationException>(exception.InnerException);
+        Assert.IsInstanceOfType<InvalidOperationException>(exception.OriginalException);
         var request = fixture.Channel.Items.OfType<RequestTelemetry>().Single();
         var error = fixture.Channel.Items.OfType<ExceptionTelemetry>().Single();
         Assert.AreEqual(false, request.Success);
         Assert.AreEqual("500", request.ResponseCode);
         Assert.AreEqual("Failed", request.Properties["JobOutcome"]);
-        Assert.AreSame(exception.InnerException, error.Exception);
+        Assert.AreSame(exception.OriginalException, error.Exception);
         Assert.AreEqual(request.Context.Operation.Id, error.Context.Operation.Id);
         Assert.AreEqual(request.Id, error.Context.Operation.ParentId);
         Assert.IsNull(Activity.Current);

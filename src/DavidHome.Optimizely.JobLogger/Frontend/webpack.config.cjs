@@ -4,7 +4,10 @@ const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
 module.exports = {
   mode: 'production',
-  entry: { joblogger: path.resolve(__dirname, 'src/index.js') },
+  entry: {
+    joblogger: path.resolve(__dirname, 'src/index.js'),
+    'joblogger-status': path.resolve(__dirname, 'src/status.js')
+  },
   output: {
     path: path.resolve(__dirname, '../ClientResources'),
     filename: '[name].js',

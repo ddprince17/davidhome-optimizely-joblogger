@@ -100,6 +100,8 @@ def check_module(blob, version, client_files):
         check(manifest.get("name"), MODULE, "Module name")
         check(manifest.get("clientResourceRelativePath"), version, "Client resource version")
         check(manifest.find("assemblies/add").get("assembly"), MODULE, "Module assembly")
+        status = manifest.find("clientResources/add[@name='admin'][@resourceType='Script']")
+        check(status is not None and status.get("path"), "joblogger-status.js", "CMS live status script")
         files = {item.filename for item in module.infolist() if not item.is_dir()}
         check(files, {"module.config"} | {f"{version}/{name}" for name in client_files}, "Module contents")
         for name, path in client_files.items():
@@ -110,7 +112,7 @@ def check_module(blob, version, client_files):
 def inspect_packages(feed, expected_version, expected_commit):
     frontend = ROOT / "src" / MODULE / "ClientResources"
     client_files = {p.relative_to(frontend).as_posix(): p for p in frontend.rglob("*") if p.is_file()}
-    for required in ("joblogger.js", "joblogger.css", "editor.worker.js"):
+    for required in ("joblogger.js", "joblogger-status.js", "joblogger.css", "editor.worker.js"):
         if required not in client_files:
             raise ValueError(f"Build the frontend first. Missing {required}")
 

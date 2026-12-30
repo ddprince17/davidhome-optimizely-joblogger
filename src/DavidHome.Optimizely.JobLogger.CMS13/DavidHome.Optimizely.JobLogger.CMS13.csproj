@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>DavidHome.Optimizely.JobLogger.CMS13</PackageId>
+    <DefineConstants>$(DefineConstants);CMS13</DefineConstants>
     <Title>DavidHome JobLogger for Optimizely CMS 13</Title>
     <Description>Capture scheduled job reports in Optimizely CMS 13. Browse run history, stream logs in the Monaco viewer, and download logs from the CMS backoffice.</Description>
     <PackageTags>$(PackageTags);CMS13;Monaco;log-viewer</PackageTags>

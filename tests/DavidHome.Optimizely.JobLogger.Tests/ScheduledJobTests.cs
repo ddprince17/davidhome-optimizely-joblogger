@@ -28,7 +28,7 @@ public sealed class ScheduledJobTests
         job.StatusChanged += (_, args) => statuses.Add(args.Message);
         var summary = await Task.Run(job.Execute);
         Assert.AreEqual(1, statuses.Count);
-        Assert.IsTrue(statuses[0].Contains("View live job logs", StringComparison.Ordinal));
+        Assert.AreEqual($"View live job logs: /joblogs/{logger.ExecutionId}?storage=Test", statuses[0]);
         Assert.IsTrue(summary.Contains("Processed 5", StringComparison.Ordinal));
         Assert.IsTrue(summary.Contains("Test: saved", StringComparison.Ordinal));
         Assert.IsTrue(summary.Contains("<br />Execution:", StringComparison.Ordinal));
@@ -41,6 +41,73 @@ public sealed class ScheduledJobTests
     }
 
     [TestMethod]
+    public async Task DefaultReportLinksToEachSavedCopyAndSkipsAnUnreachableProvider()
+    {
+        var unavailable = new TestStorage("Offline") { FailCreate = true };
+        var primary = new TestStorage("Primary");
+        var archive = new TestStorage("Archive");
+        await using var services = JobLoggerTests.CreateServices(unavailable, primary, archive);
+        await using var scope = services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<MinimalJob>>();
+        var job = new MinimalJob(logger);
+        var statuses = new List<string>();
+        job.StatusChanged += (_, args) => statuses.Add(args.Message);
+
+        var summary = await Task.Run(job.Execute);
+
+        var id = logger.ExecutionId!.Value;
+        Assert.AreEqual($"View live job logs: /joblogs/{id}?storage=Primary", statuses.Single());
+        StringAssert.StartsWith(summary, "Succeeded: Execution completed.");
+        StringAssert.Contains(summary, "Offline: FAILED");
+        Assert.IsFalse(summary.Contains("?storage=Offline", StringComparison.Ordinal));
+        foreach (var storage in new[] { primary, archive })
+        {
+            StringAssert.Contains(summary, $"{storage.Name}: saved 3 entries");
+            StringAssert.Contains(summary, $"href=\"/joblogs/{id}?storage={storage.Name}\"");
+            Assert.AreEqual("Working", storage.Entries[id][1].Message);
+        }
+    }
+
+    [TestMethod]
+    public async Task AllStoragesOfflineStillReturnsAnHonestReportWithoutBrokenLinks()
+    {
+        await using var services = JobLoggerTests.CreateServices(new TestStorage { FailCreate = true });
+        await using var scope = services.CreateAsyncScope();
+        var job = new MinimalJob(scope.ServiceProvider.GetRequiredService<IJobLogger<MinimalJob>>());
+        var statuses = new List<string>();
+        job.StatusChanged += (_, args) => statuses.Add(args.Message);
+
+        var summary = await Task.Run(job.Execute);
+
+        Assert.AreEqual("Live job logs are unavailable.", statuses.Single());
+        StringAssert.Contains(summary, "Succeeded");
+        StringAssert.Contains(summary, "Test: FAILED");
+        Assert.IsFalse(summary.Contains("href=", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task LinkGenerationFailureDoesNotSuppressTheJobOrItsSummary()
+    {
+        var storage = new TestStorage();
+        var registrations = new ServiceCollection();
+        registrations.AddJobLoggerCore(o => o.FlushInterval = TimeSpan.FromMilliseconds(5));
+        registrations.AddSingleton<IJobLogStorage>(storage);
+        registrations.AddSingleton<IJobLogUrlProvider, BrokenUrls>();
+        await using var services = registrations.BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var job = new MinimalJob(scope.ServiceProvider.GetRequiredService<IJobLogger<MinimalJob>>());
+        var statuses = new List<string>();
+        job.StatusChanged += (_, args) => statuses.Add(args.Message);
+
+        var summary = await Task.Run(job.Execute);
+
+        Assert.AreEqual("Live job logs are unavailable.", statuses.Single());
+        StringAssert.Contains(summary, "Succeeded");
+        StringAssert.Contains(summary, "Test: saved");
+        Assert.IsTrue(storage.Entries.Values.Single().Any(e => e.Message == "Working"));
+    }
+
+    [TestMethod]
     public async Task StopCancelsUnderlyingWorkAndDrainsLogsWithAnIndependentStorageToken()
     {
         var storage = new TestStorage();
@@ -48,11 +115,15 @@ public sealed class ScheduledJobTests
         await using var scope = services.CreateAsyncScope();
         var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<CancellableJob>>();
         var job = new CancellableJob(logger);
+        var statuses = new List<string>();
+        job.StatusChanged += (_, args) => statuses.Add(args.Message);
         var execution = Task.Run(job.Execute);
         await job.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         job.Stop();
         var summary = await execution.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.IsTrue(job.Finished);
+        Assert.AreEqual($"View live job logs: /joblogs/{logger.ExecutionId}?storage=Test", statuses.Single());
+        StringAssert.Contains(summary, "View logs (Test)");
         Assert.IsTrue(summary.Contains("Cancelled", StringComparison.Ordinal));
         var run = storage.Runs[logger.ExecutionId!.Value];
         Assert.AreEqual(JobRunOutcome.Cancelled, run.Outcome);
@@ -81,8 +152,14 @@ public sealed class ScheduledJobTests
         await using var scope = services.CreateAsyncScope();
         var logger = scope.ServiceProvider.GetRequiredService<IJobLogger<CrashingJob>>();
         var job = new CrashingJob(logger);
+        var statuses = new List<string>();
+        job.StatusChanged += (_, args) => statuses.Add(args.Message);
         var exception = await Assert.ThrowsExceptionAsync<JobExecutionException>(() => Task.Run(job.Execute));
-        Assert.IsInstanceOfType<InvalidOperationException>(exception.InnerException);
+        Assert.AreEqual($"View live job logs: /joblogs/{logger.ExecutionId}?storage=Test", statuses.Single());
+        StringAssert.Contains(exception.Message, "View logs (Test)");
+        Assert.IsInstanceOfType<InvalidOperationException>(exception.OriginalException);
+        Assert.AreSame(exception.OriginalException, exception.GetBaseException());
+        Assert.IsNull(exception.InnerException, "CMS appends the inner message without encoding it.");
         Assert.IsTrue(exception.Message.Contains("Failed", StringComparison.Ordinal));
         Assert.IsTrue(exception.Message.Contains("Processed 3", StringComparison.Ordinal));
         var run = storage.Runs[logger.ExecutionId!.Value];
@@ -118,6 +195,23 @@ public sealed class ScheduledJobTests
         Assert.IsTrue(run.Summary!.Contains("Summary rendering failed", StringComparison.Ordinal));
         Assert.IsNull(logger.Statistics);
         Assert.AreEqual(JobRunOutcome.Failed, storage.Runs[run.Id].Outcome);
+    }
+
+    private sealed class BrokenUrls : IJobLogUrlProvider
+    {
+        public string GetViewerUrl(Guid runId, string storageName)
+        {
+            throw new InvalidOperationException("No module route.");
+        }
+    }
+
+    private sealed class MinimalJob(IJobLogger<MinimalJob> logger) : ReportScheduledJobBase<MinimalJob>(logger)
+    {
+        protected override Task ExecuteJobAsync(CancellationToken cancellationToken)
+        {
+            Logger.LogInformation("Working");
+            return Task.CompletedTask;
+        }
     }
 
     [ScheduledJob(DisplayName = "Catalog import", GUID = CatalogJobId)]

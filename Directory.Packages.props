@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'DavidHome.Optimizely.JobLogger'">
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'DavidHome.Optimizely.JobLogger.CMS13'">
     <PackageVersion Include="EPiServer.CMS.AspNetCore.Mvc" Version="[13.0.0,14.0.0)" />
     <PackageVersion Include="EPiServer.CMS.UI.Core" Version="[13.0.0,14.0.0)" />
   </ItemGroup>
@@ -22,8 +22,8 @@
     <PackageVersion Include="MSTest.TestAdapter" Version="3.8.3" />
     <PackageVersion Include="MSTest.TestFramework" Version="3.8.3" />
     <PackageVersion Include="MailKit" Version="4.16.0" />
-    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.13" />
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.16" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageVersion Include="SixLabors.ImageSharp" Version="3.2.0" />
   </ItemGroup>
 </Project>

@@ -77,7 +77,7 @@ if [[ -z ${JOBLOGGER_FEED:-} ]]; then
     logged "$logs/packages.log" npm run --prefix "$frontend" build
     projects=("$shared_project.Core" "$shared_project.Storage.AzureBlob")
     for major in "${majors[@]}"; do
-        if [[ $major == 12 ]]; then projects+=("$shared_project.CMS12"); else projects+=("$shared_project"); fi
+        projects+=("$shared_project.CMS$major")
     done
     for name in "${projects[@]}"; do
         project="$work/source/src/$name/$name.csproj"

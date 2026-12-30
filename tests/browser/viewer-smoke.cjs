@@ -12,6 +12,7 @@ const project = path.join(root, 'src/DavidHome.Optimizely.JobLogger');
 const completedId = '01950a00-0000-7000-8000-000000000001';
 const liveId = '01950a00-0000-7000-8000-000000000002';
 const nextPage = 'next page+/=';
+const modulePath = '/private/DavidHome.Optimizely.JobLogger/';
 const run = (id, outcome) => ({ id, displayName: id === liveId ? 'Live import' : 'Product import', startedAt: '2026-10-06T15:00:00Z', outcome, summary: outcome === 'Succeeded' ? 'Imported 3 products. Log storage: AzureBlob: saved 3 entries' : null });
 const entry = (sequence, level, message) => ({ sequence, timestamp: '2026-10-06T15:00:01Z', level, category: 'ProductImportJob', message, scopes: ['Batch 1'], exception: level === 'Error' ? 'Exception: sample failure' : null });
 let reconnectCursor = null;
@@ -23,12 +24,20 @@ async function main() {
   const markup = razor.slice(razor.indexOf('<main'), razor.indexOf('</main>') + 7);
   const config = { storages: ['AzureBlob', 'Backup'], storage: 'AzureBlob', runId: completedId, endpoints: { list: '/logs/list', stream: '/logs/stream', download: '/logs/download' } };
   const html = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/joblogger.css"></head><body>${markup}<script id="jl-bootstrap" type="application/json">${JSON.stringify(config)}</script><script src="/assets/joblogger.js" defer></script></body></html>`;
+  let releaseHistory;
+  const waitForHistory = new Promise(resolve => { releaseHistory = resolve; });
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     try {
       if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
+      if (url.pathname === '/admin') {
+        response.setHeader('Content-Type', 'text/html');
+        response.end('<span id="status"></span><span> - View live job logs: https://example.invalid/</span>' +
+          '<script src="' + modulePath + '1.0.0/joblogger-status.js"></script>');
+        return;
+      }
       if (url.pathname === '/favicon.ico') { response.writeHead(204); response.end(); return; }
-      if (url.pathname.startsWith('/assets/')) {
+      if (url.pathname.startsWith('/assets/') || url.pathname === modulePath + '1.0.0/joblogger-status.js') {
         const filename = path.basename(url.pathname);
         const types = { '.js': 'application/javascript', '.css': 'text/css', '.ttf': 'font/ttf' };
         response.setHeader('Content-Type', types[path.extname(filename)] ?? 'application/octet-stream');
@@ -36,13 +45,14 @@ async function main() {
         return;
       }
       if (url.pathname === '/logs/list') {
+        await waitForHistory;
         response.setHeader('Content-Type', 'application/json');
         const storage = url.searchParams.get('storage');
         const token = url.searchParams.get('continuationToken');
         if (storage === 'Backup') {
           response.end(JSON.stringify({ items: [], continuationToken: null }));
         } else if (token === null) {
-          response.end(JSON.stringify({ items: [run(completedId, 'Succeeded')], continuationToken: nextPage }));
+          response.end(JSON.stringify({ items: [run(completedId, 'Running')], continuationToken: nextPage }));
         } else if (token === nextPage) {
           response.end(JSON.stringify({ items: [run(completedId, 'Succeeded'), run(liveId, 'Running')], continuationToken: null }));
         } else {
@@ -101,6 +111,8 @@ async function main() {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => document.getElementById('jl-count').textContent === '4 entries');
     assert.equal(await page.locator('#jl-status').textContent(), 'Succeeded');
+    releaseHistory();
+    await page.locator('#jl-runs .selected').filter({ hasText: 'Succeeded' }).waitFor();
     await logLine(page, '<script>window.logXss = 1</script>').waitFor();
     assert.equal(await page.evaluate(() => window.logXss), undefined);
     await checkLogControls(page, { information: 'Imported product 1', warning: 'Inventory warning', error: 'Critical diagnostic' });
@@ -122,12 +134,26 @@ async function main() {
     await page.selectOption('#jl-storage', 'AzureBlob');
     await more.waitFor();
     assert.equal(await page.locator('#jl-runs button').count(), 1);
+
+    await page.goto(new URL('/admin', page.url()).href);
+    const relative = modulePath + 'JobLogs/Index/' + liveId + '?storage=Primary%20%26%20Archive';
+    await page.locator('#status').evaluate((element, path) => {
+      element.textContent = ' - View live job logs: ' + path;
+    }, relative);
+    assert.equal(await page.locator('a').count(), 0);
+    await page.evaluate(() => { location.hash = '#/ScheduledJobs/detailScheduledJob/123'; });
+    const liveLink = page.getByRole('link', { name: 'View live job logs' });
+    await liveLink.waitFor();
+    assert.equal(await liveLink.getAttribute('href'), new URL(relative, page.url()).href);
+    assert.equal(await liveLink.getAttribute('rel'), 'noopener');
+    assert.equal(await page.locator('a').count(), 1);
     assert.deepEqual(errors, []);
     console.log(`Fixture smoke passed (${values.browser}): Monaco, filters, read-only, summary, narrow layout, pagination, reconnect cursor, and storage selection.`);
   } catch (error) {
     if (errors.length) console.error('Browser errors:', errors);
     throw error;
   } finally {
+    releaseHistory();
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
   }

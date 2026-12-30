@@ -18,6 +18,10 @@ services.AddDavidHomeJobLogger(configuration)
     .AddAzureBlobStorage();
 ```
 
+Configure `DavidHome:JobLogger:AzureBlob` for your storage account. The default connection uses the local Azurite emulator. Grant **JobLogger / ViewLogs** to the CMS roles that should read logs.
+
+Derive your scheduled job from `ReportScheduledJobBase<TJob>`, pass the injected `IJobLogger<TJob>` to the base constructor, and override `ExecuteJobAsync(CancellationToken)`. The **View live job logs** link opens read-only Monaco. The final CMS history entry links to each saved copy and reports the outcome and storage results.
+
 ## Shared packages
 
 | Package | When to use it |

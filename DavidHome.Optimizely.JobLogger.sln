@@ -9,7 +9,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DavidHome.Optimizely.JobLog
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DavidHome.Optimizely.JobLogger.Storage.AzureBlob", "src\DavidHome.Optimizely.JobLogger.Storage.AzureBlob\DavidHome.Optimizely.JobLogger.Storage.AzureBlob.csproj", "{5F307E0B-F6BC-4182-931D-32F637A1E612}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DavidHome.Optimizely.JobLogger", "src\DavidHome.Optimizely.JobLogger\DavidHome.Optimizely.JobLogger.csproj", "{9709E563-BF04-4846-BB09-13904FE6B575}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DavidHome.Optimizely.JobLogger.CMS13", "src\DavidHome.Optimizely.JobLogger.CMS13\DavidHome.Optimizely.JobLogger.CMS13.csproj", "{9709E563-BF04-4846-BB09-13904FE6B575}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject

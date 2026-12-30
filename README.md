@@ -8,8 +8,8 @@ Install the package for the site's **CMS major version**. A CMS 12 site targetin
 
 | Site | Install | CMS dependency range |
 | --- | --- | --- |
-| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.26` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
-| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.26` | CMS MVC and UI Core 13.x |
+| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.27` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
+| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.27` | CMS MVC and UI Core 13.x |
 
 Both adapters provide the same assembly, namespaces, scheduled job bases, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
 
@@ -25,13 +25,11 @@ For a local build, add the package directory to the site's NuGet configuration w
 | `DavidHome.Optimizely.JobLogger.Storage.AzureBlob` | Azure append blob persistence and cross-instance streaming |
 | `DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights` | Optional Application Insights operation scopes using the application's existing telemetry client |
 
-After registering CMS, add job reporting:
+Register JobLogger after CMS services. Add at least one storage provider so the viewer can read the logs.
 
 ```csharp
 services.AddDavidHomeJobLogger(configuration)
     .AddAzureBlobStorage();
-
-services.AddScoped(typeof(IProductImportService<>), typeof(ProductImportService<>));
 ```
 
 Every library option is optional and has a default. No options delegate is required. All settings live under **`DavidHome:JobLogger`**. The parameterless `AddDavidHomeJobLogger()` and `AddJobLoggerCore()` overloads read the application's `IConfiguration` from DI when available; explicitly passing the root configuration also works. Optional delegates override the JSON values.
@@ -78,49 +76,54 @@ Grant the **JobLogger / ViewLogs** permission to the CMS roles that should view 
 
 ## Implement a scheduled job
 
-Use `EPiServer.Scheduler.ScheduledJobAttribute` on CMS 13, as shown below. On CMS 12 use `EPiServer.PlugIn.ScheduledPlugInAttribute` with the same `DisplayName` and `GUID` values. Both use `ReportScheduledJobBase<TJob>` and the registration above.
+Inject `IJobLogger<TJob>` and implement `ExecuteJobAsync`. This CMS 13 job uses the default summary. On CMS 12 replace the attribute alias with `using ScheduledJobAttribute = EPiServer.PlugIn.ScheduledPlugInAttribute;`.
 
 ```csharp
 using DavidHome.Optimizely.JobLogger;
 using DavidHome.Optimizely.JobLogger.Contracts;
-using EPiServer.Scheduler;
 using Microsoft.Extensions.Logging;
+using ScheduledJobAttribute = EPiServer.Scheduler.ScheduledJobAttribute;
 
-[ScheduledJob(DisplayName = "Product import", GUID = "44ca39ab-3b8b-4f62-a220-d5b5d8839127")]
-public sealed class ProductImportJob : ReportScheduledJobBase<ProductImportJob>
+[ScheduledJob(DisplayName = "Inventory check", GUID = "389f6e8f-8c29-439f-8396-f3834b2cf83d")]
+public sealed class InventoryCheck(IJobLogger<InventoryCheck> logger)
+    : ReportScheduledJobBase<InventoryCheck>(logger)
 {
-    private readonly IProductImportService<ProductImportJob> _importer;
-
-    public ProductImportJob(
-        IJobLogger<ProductImportJob> logger,
-        IProductImportService<ProductImportJob> importer) : base(logger)
-    {
-        _importer = importer;
-    }
-
     protected override async Task ExecuteJobAsync(CancellationToken cancellationToken)
     {
-        var statistics = new ImportStatistics();
-        Logger.Statistics = statistics;
-        Logger.SummaryTemplate = "Imported {{Imported}} products.";
-        statistics.Imported = await _importer.ImportAsync(cancellationToken);
-        Logger.LogInformation("Import finished with {Count} products", statistics.Imported);
+        Logger.LogInformation("Checking inventory");
+        await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
+        Logger.LogWarning("Low stock for {Product}", "Alloy Plan");
     }
-}
-
-public sealed class ImportStatistics
-{
-    public int Imported { get; set; }
 }
 ```
 
-The base class enables stopping, starts the report, publishes a live-view link **once** through `OnStatusChanged`, runs the job in a cancellable task, drains all log batches, and produces the final summary and storage results. The final CMS history entry includes viewer links for each provider. Unhandled exceptions are recorded and rethrown as `JobExecutionException` with the original inner exception, preserving CMS's failed execution status. Cancellation produces a cancelled report. A failed storage provider is reported explicitly while other providers continue; storage failure alone does not turn completed business work into a failed job.
+Replace the delay with the job's I/O. Pass the token to each operation, check it in long-running loops and await all child tasks. **Stop** and host shutdown signal the token. The base class waits for the job to finish, then flushes pending logs even after cancellation.
 
-Pass the cancellation token to I/O and check it in long-running loops. Await all child tasks before returning. `Stop()` and application shutdown signal the token; cancellation remains cooperative, including when using `TaskFactory`. The base class waits for the job body to finish before disposing its scope. It does not leave abandoned work running against disposed scoped services.
+### Follow an execution
+
+1. Start the job in Optimizely **Scheduled Jobs**. Under **Status**, choose **View live job logs**. The base class calls `OnStatusChanged` once per execution. Both CMS versions display the current status as text, so the packaged admin script turns the JobLogger path into a link. It opens the protected viewer in a new tab.
+2. Read the logs in read-only Monaco. New entries stream automatically. Clear **Follow output** to stop scrolling while messages keep arriving. The level filter changes only the display. **Download logs** includes the full stored log.
+3. In **History**, open **View logs** for the desired storage provider. Alternatively, open **Add-ons → Job logs** and select a provider and execution. Use **Load more** to browse older runs.
+
+Entries start with the job host's local timestamp and UTC offset (equivalent to `DateTimeOffset.Now`), followed by the level. Playback and downloads retain the original offset, even on a different server. Run metadata and heartbeat times use UTC.
+
+```text
+2026-12-29T21:34:00.1234567-05:00 [Warning] InventoryCheck Low stock for Alloy Plan
+```
+
+The default summary shows the outcome, execution ID, confirmed entry count per provider, and links to the saved copies. Failed work is logged and reported to CMS through `JobExecutionException` so the History row is marked **Failed** and includes the summary. Cancellation produces a **Cancelled** report.
+
+When handling `JobExecutionException` in code, use `OriginalException` to inspect the failure or `GetBaseException()` for its root cause. Starting with beta.27, `InnerException` stays empty because CMS appends its message as unencoded HTML. The original exception is still logged and available to telemetry.
+
+A storage failure is reported separately and does not change the business outcome. If the first provider fails to initialize, the live link uses the first available provider. History offers links only for providers that saved output.
 
 ### Reusable services
 
-Services participating in a job's report use the job's generic type:
+To share a report with a service, register the service as an open generic and inject `IProductImportService<ProductImportJob>` into the job. The scoped logger uses the same job type throughout.
+
+```csharp
+services.AddScoped(typeof(IProductImportService<>), typeof(ProductImportService<>));
+```
 
 ```csharp
 public interface IProductImportService<TJob>
@@ -147,6 +150,15 @@ Another job injects `IProductImportService<AnotherJob>`. Each closed service use
 The complete, compiled example is in [samples/DavidHome.Optimizely.JobLogger.Examples](samples/DavidHome.Optimizely.JobLogger.Examples).
 
 ### Statistics and summaries
+
+The default summary needs no configuration. To include your own counts, set a template on the scoped logger inside `ExecuteJobAsync`. The compiled product import sample uses the following pattern.
+
+```csharp
+var statistics = new ImportStatistics();
+Logger.Statistics = statistics;
+Logger.SummaryTemplate = "Imported {{Imported}} products.";
+statistics.Imported = await importer.ImportAsync(cancellationToken);
+```
 
 Assign a fresh statistics object inside each execution. It is available through `IJobLogger.Statistics` to services in that scope and is released after summary rendering on success, cancellation, failure, or scope cleanup. The consumer controls synchronization if multiple tasks mutate it. The object is never serialized; the resulting summary text is persisted.
 
@@ -300,7 +312,7 @@ npm --prefix tests/browser run smoke -- --browser chromium
 npm --prefix tests/browser run smoke -- --browser firefox
 ```
 
-Run `tests/Alloy/run.sh all` for the real CMS matrix. It publishes the official Alloy sites, starts SQL Server and Azurite, and exercises successful and failed scheduled jobs, notifications, history, log streaming, downloads and permission decisions through the native UI in both browsers. The runner also accepts a previously packed local feed. [Alloy setup and commands](tests/Alloy/README.md)
+Run `tests/Alloy/run.sh all` for the real CMS matrix. It publishes the official Alloy sites, starts SQL Server and Azurite, and exercises successful, cancelled and failed scheduled jobs, notifications, native status links, history, log streaming, downloads and permission decisions through the native UI in both browsers. The runner also accepts a previously packed local feed. [Alloy setup and commands](tests/Alloy/README.md)
 
 ## GitHub builds and releases
 
@@ -309,6 +321,7 @@ Pull requests and branch pushes run the frontend, native unit and Azure tests, b
 ## References
 
 - [Optimizely CMS 12 scheduled jobs](https://docs.optimizely.com/cms-12/docs/scheduled-jobs)
+- [Optimizely CMS 13 scheduled jobs](https://docs.optimizely.com/cms-13/docs/scheduled-jobs-through-code)
 - [Azure concurrent blob reads/writes](https://learn.microsoft.com/en-us/azure/storage/blobs/concurrency-manage)
 - [Azure append blocks, limits, and conditional replay](https://learn.microsoft.com/en-us/rest/api/storageservices/append-block)
 - [.NET cooperative cancellation](https://learn.microsoft.com/en-us/dotnet/standard/threading/cancellation-in-managed-threads)

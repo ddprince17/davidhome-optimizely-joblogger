@@ -28,8 +28,15 @@ public sealed class InventoryAudit(IJobLogger<InventoryAudit> logger, IContentLo
             ?? throw new InvalidOperationException("The runner must supply a release file path.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        var checkpointLogged = false;
         while (!File.Exists(release))
         {
+            if (!checkpointLogged && File.Exists(release + ".checkpoint"))
+            {
+                Logger.LogInformation("Inventory checkpoint reached");
+                checkpointLogged = true;
+            }
+
             await Task.Delay(100, timeout.Token);
         }
 
@@ -45,6 +52,6 @@ public sealed class FailedAudit(IJobLogger<FailedAudit> logger) : ReportSchedule
 
     protected override Task ExecuteJobAsync(CancellationToken cancellationToken)
     {
-        throw new InvalidOperationException("Alloy audit failure");
+        throw new InvalidOperationException("Alloy audit failure <em>row 7</em>");
     }
 }

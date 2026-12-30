@@ -13,16 +13,45 @@ function showError(error) {
   banner.hidden = false;
 }
 
+function registerLogLanguage() {
+  monaco.languages.register({ id: 'joblog' });
+  monaco.languages.setMonarchTokensProvider('joblog', {
+    defaultToken: '',
+    errors: ['[Error]', '[Critical]'],
+    warnings: ['[Warning]'],
+    tokenizer: {
+      root: [
+        [/^(\d{4}-\d\d-\d\dT[\d:.+Z-]+ )(\[\w+\])/, ['timestamp', {
+          cases: { '@errors': 'severity.error', '@warnings': 'severity.warning', '@default': 'severity' }
+        }]],
+        [/.+/, '']
+      ]
+    }
+  });
+  monaco.editor.defineTheme('joblog', {
+    base: 'vs-dark', inherit: true,
+    colors: { 'editor.background': '#152133', 'editor.foreground': '#e5edf6', 'editorLineNumber.foreground': '#92a5bf' },
+    rules: [
+      { token: 'timestamp', foreground: '9eafc6' },
+      { token: 'severity', foreground: '82d2f4' },
+      { token: 'severity.warning', foreground: 'ffcd70', fontStyle: 'bold' },
+      { token: 'severity.error', foreground: 'ff9a99', fontStyle: 'bold' }
+    ]
+  });
+}
+
 async function initialize(config) {
   const elements = Object.fromEntries(['storage', 'refresh', 'empty', 'runs', 'more', 'title', 'details', 'status', 'level', 'follow', 'count', 'download', 'truncated', 'summary-panel', 'summary']
     .map(name => [name, document.getElementById(`jl-${name}`)]));
   const editorContainer = document.getElementById('jl-editor');
   document.getElementById('jl-editor-loading').remove();
+  registerLogLanguage();
   const editor = monaco.editor.create(editorContainer, {
-    value: '', language: 'plaintext', readOnly: true, domReadOnly: true,
-    automaticLayout: true, minimap: { enabled: false }, theme: 'vs-dark',
-    fontSize: 13, lineNumbers: 'on', scrollBeyondLastLine: false,
-    wordWrap: 'off', renderWhitespace: 'none', accessibilitySupport: 'auto',
+    value: '', language: 'joblog', readOnly: true, domReadOnly: true, links: false,
+    automaticLayout: true, minimap: { enabled: false }, theme: 'joblog',
+    fontSize: 13, lineHeight: 21, lineNumbers: 'on', scrollBeyondLastLine: false,
+    padding: { top: 10, bottom: 10 }, renderLineHighlight: 'none',
+    wordWrap: 'on', renderWhitespace: 'none', accessibilitySupport: 'auto',
     ariaLabel: 'Scheduled job execution logs'
   });
   const model = editor.getModel();
@@ -32,6 +61,7 @@ async function initialize(config) {
   }
   let storage = elements.storage.value;
   let runId = config.runId;
+  let activeRun = null;
   let source = null;
   let records = [];
   let count = 0;
@@ -49,6 +79,7 @@ async function initialize(config) {
   }
 
   function flush() {
+    clearTimeout(updateTimer);
     updateTimer = null;
     if (rebuild) {
       model.setValue(records.filter(entry => includeEntry(entry, elements.level.value)).map(formatEntry).join(''));
@@ -72,6 +103,7 @@ async function initialize(config) {
   }
 
   function updateRun(run) {
+    activeRun = run;
     elements.title.textContent = run.displayName;
     elements.details.textContent = `${new Date(run.startedAt).toLocaleString()} · ${run.id}`;
     setStatus(run.outcome);
@@ -89,6 +121,7 @@ async function initialize(config) {
   function openExecution(id) {
     source?.close();
     runId = id;
+    activeRun = null;
     cursor = 0;
     records = [];
     count = 0;
@@ -97,6 +130,7 @@ async function initialize(config) {
     elements.truncated.hidden = true;
     elements['summary-panel'].hidden = true;
     elements.title.textContent = 'Loading execution…';
+    elements.details.textContent = id;
     setStatus('Connecting');
     document.getElementById('jl-error').hidden = true;
     elements.download.href = endpointUrl(config.endpoints.download, storage, id);
@@ -172,7 +206,8 @@ async function initialize(config) {
     time.textContent = new Date(run.startedAt).toLocaleString();
     const status = document.createElement('span');
     status.className = 'jl-run-state';
-    status.textContent = run.outcome;
+    // A slow history page may arrive after the stream has already completed.
+    status.textContent = activeRun?.id === run.id ? activeRun.outcome : run.outcome;
     card.append(title, time, status);
     card.addEventListener('click', () => openExecution(run.id));
     runs.set(run.id, card);
@@ -242,8 +277,9 @@ async function initialize(config) {
     elements.empty.textContent = 'No log storage provider is configured.';
     return;
   }
-  await loadRuns();
+  // A direct link must not wait for the entire history page to be read from storage.
   if (runId) {
     openExecution(runId);
   }
+  await loadRuns();
 }

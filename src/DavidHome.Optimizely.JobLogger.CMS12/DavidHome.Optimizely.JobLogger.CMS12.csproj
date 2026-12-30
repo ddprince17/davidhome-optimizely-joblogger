@@ -8,8 +8,4 @@
     <PackageTags>$(PackageTags);CMS12;Monaco;log-viewer</PackageTags>
   </PropertyGroup>
   <Import Project="../JobLogger.Cms.targets" />
-  <ItemGroup>
-    <Compile Include="$(JobLoggerSource)**/*.cs" Exclude="$(JobLoggerSource)bin/**;$(JobLoggerSource)obj/**;$(JobLoggerSource)Frontend/**;$(JobLoggerSource)ClientResources/**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
-    <Content Include="$(JobLoggerSource)Areas/**/*.cshtml" Exclude="$(JobLoggerSource)Areas/*/Views/Shared/_Layout.cshtml" Link="Areas/%(RecursiveDir)%(Filename)%(Extension)" />
-  </ItemGroup>
 </Project>

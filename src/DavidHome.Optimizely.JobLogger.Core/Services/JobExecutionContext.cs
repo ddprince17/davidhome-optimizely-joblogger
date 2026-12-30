@@ -334,7 +334,8 @@ public sealed class JobExecutionContext : IJobExecution, IDisposable, IAsyncDisp
         var captured = new JobLogEntry
         {
             Sequence = 0,
-            Timestamp = _time.GetUtcNow(),
+            // Retain the writer's local offset when another server or browser replays the entry.
+            Timestamp = _time.GetLocalNow(),
             Level = level,
             Category = category,
             EventId = eventId.Id,

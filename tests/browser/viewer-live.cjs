@@ -138,22 +138,61 @@ async function checkDownload(viewer, id) {
   return text;
 }
 
-async function verifyInventory(viewer, scheduler, site, endpoints) {
-  const previous = new Set((await refreshExecutions(viewer, endpoints.list)).map(item => item.id));
+async function openLiveReport(scheduler, site) {
+  const link = scheduler.getByRole('link', { name: 'View live job logs', exact: true });
+  await expect(link).toBeVisible({ timeout: runTimeout });
+  await expect(link).toHaveCount(1);
+  const url = new URL(await link.getAttribute('href'), site.origin);
+  assert.equal(url.origin, site.origin);
+  const id = url.pathname.split('/').pop();
+  assert.match(id, /^[\da-f-]{36}$/i);
+  assert.equal(url.pathname, site.prefix + '/DavidHome.Optimizely.JobLogger/JobLogs/Index/' + id);
+  assert.equal(url.searchParams.get('storage'), 'AzureBlob');
+  const [page] = await Promise.all([scheduler.context().waitForEvent('page'), link.click()]);
+  await expect(page.locator('#jl-status')).toHaveText('Running', { timeout: runTimeout });
+  await expect(page.locator('#jl-details')).toContainText(id);
+  await expect(page.locator('#jl-title')).toHaveText(inventory.name);
+  return { page, id };
+}
+
+async function verifyInventory(scheduler, site, endpoints) {
+  const list = async () => {
+    const response = await scheduler.request.get(executionUrl(endpoints.list));
+    assert.equal(response.status(), 200);
+    return (await response.json()).items;
+  };
+  const previous = new Set((await list()).map(item => item.id));
   await assert.rejects(access(site.gate), { code: 'ENOENT' }, 'The host must provide an unused release-file path');
   await startJob(scheduler, site, inventory);
   let released = false;
   let consumed = false;
+  let viewer;
   try {
-    const id = await selectNewExecution(viewer, endpoints.list, previous, inventory, 'Running');
+    const live = await openLiveReport(scheduler, site);
+    viewer = live.page;
+    const id = live.id;
+    assert.ok(!previous.has(id), 'The status link must open this execution');
+    assert.equal((await list()).find(run => run.id === id)?.scheduledJobId, inventory.id);
     await logLine(viewer, messages.information).waitFor();
     await logLine(viewer, messages.warning).waitFor();
     await logLine(viewer, messages.error).waitFor();
     await expect(viewer.locator('#jl-status')).toHaveText('Running');
+    await expect(logLine(viewer, messages.warning)).toHaveText(/^\d{4}-\d\d-\d\dT[\d:.]+[+-]\d\d:\d\d\s+\[Warning\]/);
     await expect(viewer.locator('#jl-summary-panel')).toBeHidden();
     const follow = viewer.getByRole('checkbox', { name: 'Follow output' });
     await expect(follow).toBeChecked();
     await follow.uncheck();
+
+    // This message only exists after the viewer has rendered earlier entries. Turning
+    // off auto-scroll must not pause delivery or require a reload to see new output.
+    const checkpoint = site.gate + '.checkpoint';
+    await writeFile(checkpoint, '', { flag: 'wx' });
+    try {
+      await logLine(viewer, 'Inventory checkpoint reached').waitFor();
+      await expect(viewer.locator('#jl-status')).toHaveText('Running');
+    } finally {
+      await unlink(checkpoint);
+    }
 
     await writeFile(site.gate, '', { flag: 'wx' });
     released = true;
@@ -165,6 +204,10 @@ async function verifyInventory(viewer, scheduler, site, endpoints) {
     await follow.check();
     await expect(viewer.locator('#jl-runs .selected')).toContainText('Succeeded');
     await expect(viewer.locator('#jl-summary')).toContainText('Execution: ' + id);
+    if (process.env.JOBLOGGER_SCREENSHOT_DIR) {
+      const browser = viewer.context().browser().browserType().name();
+      await viewer.screenshot({ path: process.env.JOBLOGGER_SCREENSHOT_DIR + '/cms' + site.major + '-' + browser + '.png', fullPage: true });
+    }
     const count = await viewer.locator('#jl-count').innerText();
     assert.match(count, /^[1-9]\d* entries$/);
     for (const name of ['AzureBlob', 'Archive']) {
@@ -183,14 +226,13 @@ async function verifyInventory(viewer, scheduler, site, endpoints) {
     assert.equal(await checkDownload(viewer, id), primary, 'Both configured stores must contain the same complete log');
     return id;
   } finally {
+    await viewer?.close();
     if (!released) await writeFile(site.gate, '', { flag: 'wx' });
     if (!consumed) {
       // A UI assertion can fail while the job is still waiting. Verify it has exited before removing its gate.
       try {
         await expect.poll(async () => {
-          const response = await viewer.request.get(executionUrl(endpoints.list));
-          const { items } = await response.json();
-          return items.some(run => !previous.has(run.id) && run.scheduledJobId === inventory.id && run.completedAt);
+          return (await list()).some(run => !previous.has(run.id) && run.scheduledJobId === inventory.id && run.completedAt);
         }, { timeout: runTimeout }).toBe(true);
         consumed = true;
       } catch {
@@ -198,6 +240,26 @@ async function verifyInventory(viewer, scheduler, site, endpoints) {
       }
     }
     if (consumed) await unlink(site.gate);
+  }
+}
+
+async function verifyStop(context, site, previousId) {
+  const scheduler = await context.newPage();
+  await startJob(scheduler, site, inventory);
+  const { page, id } = await openLiveReport(scheduler, site);
+  try {
+    assert.notEqual(id, previousId, 'A new job scope must have a fresh run ID');
+    await logLine(page, messages.information).waitFor();
+    await scheduler.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(page.locator('#jl-status')).toHaveText('Cancelled', { timeout: runTimeout });
+    // Monaco may wrap a long entry across more than one visual line.
+    await expect(page.locator('#jl-editor .view-lines')).toContainText('Execution stopped after cancellation was requested.', { useInnerText: true });
+    await expect(page.locator('#jl-summary')).toContainText('Cancelled: Execution cancelled.');
+    await expect(page.locator('#jl-summary')).toContainText('Archive: saved');
+    await expect(logLine(page, finished)).toHaveCount(0);
+  } finally {
+    await page.close();
+    await scheduler.close();
   }
 }
 
@@ -300,11 +362,13 @@ async function exercise(browser, site, passed) {
   assert.deepEqual(errors, [], 'Viewer and native shell navigation must initialize without script or resource errors');
   passed('Native notification bell loads and refreshes its authenticated store');
   const scheduler = await context.newPage();
-  const id = await verifyInventory(viewer, scheduler, site, endpoints);
-  passed('Native scheduled execution ' + id + ', live logs, completion, filtering and both full downloads');
+  const id = await verifyInventory(scheduler, site, endpoints);
+  passed('Native status link opens ' + id + ', live logs, completion, filtering and both full downloads');
 
   const bookmark = await reopenFromHistory(scheduler, id);
   passed('Native scheduled history reopens the exact completed Archive report');
+  await verifyStop(context, site, id);
+  passed('Native Stop cancels a fresh run and streams its final report');
   const previous = new Set((await refreshExecutions(viewer, endpoints.list)).map(run => run.id));
   // Open the second job's details in its own tab. The native scheduler retains its selected history tab.
   const failureScheduler = await context.newPage();
@@ -312,7 +376,13 @@ async function exercise(browser, site, passed) {
   const failureId = await selectNewExecution(viewer, endpoints.list, previous, failed, 'Failed');
   await logLine(viewer, 'Alloy audit failure').waitFor();
   await expect(viewer.locator('#jl-summary')).toContainText('Failed');
-  await historyRow(failureScheduler, failureId, 'Failed');
+  const failedRow = await historyRow(failureScheduler, failureId, 'Failed');
+  await expect(failedRow).toContainText('Failed: Alloy audit failure <em>row 7</em>');
+  await expect(failedRow.locator('em')).toHaveCount(0);
+  for (const name of ['AzureBlob', 'Archive']) {
+    await expect(failedRow).toContainText(name + ': saved');
+    await expect(failedRow.getByRole('link', { name: 'View logs (' + name + ')' })).toHaveAttribute('href', new RegExp(failureId + '\\?storage=' + name + '$'));
+  }
   await expect(viewer.locator('#jl-error')).toBeHidden();
   assert.deepEqual(errors, [], 'Viewer and native shell navigation must remain free of script or resource errors');
   passed('Native failed execution ' + failureId + ', exception in Monaco and CMS history outcome');

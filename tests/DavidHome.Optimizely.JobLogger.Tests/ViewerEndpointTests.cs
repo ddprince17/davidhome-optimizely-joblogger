@@ -52,7 +52,8 @@ public sealed class ViewerEndpointTests
         Assert.AreEqual("text/plain; charset=utf-8", http.Response.ContentType);
         Assert.AreEqual($"attachment; filename=\"job-{run.Id:D}.log\"", http.Response.Headers.ContentDisposition.ToString());
         var download = Encoding.UTF8.GetString(body.ToArray());
-        StringAssert.Contains(download, "Import finished with one warning");
+        var warning = storage.Entries[run.Id].Single(entry => entry.Level == LogLevel.Warning);
+        StringAssert.Contains(download, $"{warning.Timestamp:O} [Warning] {warning.Category} Import finished with one warning");
         StringAssert.Contains(download, "Import complete");
     }
 
