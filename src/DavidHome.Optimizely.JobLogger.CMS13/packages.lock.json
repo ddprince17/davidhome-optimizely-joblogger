@@ -683,7 +683,19 @@
         "resolved": "10.0.2",
         "contentHash": "FJEb7THQLoYQDSIfu656zidYmLFZTBE9gi/IdKpPV9KhGuMZL/xLpLpRNLr7WDt2oLNldae8Jp/1e2H+MPCxGg=="
       },
+      "davidhome.optimizely.joblogger.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "DavidHome.Optimizely.JobLogger.Models": "[0.1.0, )"
+        }
+      },
       "davidhome.optimizely.joblogger.core": {
+        "type": "Project",
+        "dependencies": {
+          "DavidHome.Optimizely.JobLogger.Contracts": "[0.1.0, )"
+        }
+      },
+      "davidhome.optimizely.joblogger.models": {
         "type": "Project"
       },
       "davidhome.optimizely.joblogger.storage.azureblob": {

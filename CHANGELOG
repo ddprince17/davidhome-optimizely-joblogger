@@ -1,5 +1,6 @@
 ## 0.1.0
 
+- Starting in beta.30, reference DavidHome.Optimizely.JobLogger.Contracts or .Models from plain .NET 8 and .NET 10 libraries. Core forwards the original types. The scheduled job base and viewer remain in the CMS adapters.
 - Starting in beta.29, use ReportScheduledJobBase<TJob> and IJobLogger<TJob> with the concrete job type. Each job type now has its own logs, statistics and cancellation token within a DI scope. Rebuild consumers and use logger.Execution for direct access to the execution.
 - Open the running job from the native CMS 12 and 13 status link and stream to read-only Monaco without waiting for the history listing.
 - Keep CMS navigation available when opening a report directly, including links saved by earlier versions.
@@ -11,5 +12,5 @@
 - Install DavidHome.Optimizely.JobLogger.CMS12 for CMS 12 on .NET 8 or .NET 10, and DavidHome.Optimizely.JobLogger.CMS13 for CMS 13 on .NET 10. CMS 13 sites upgrading from beta.24 or beta.25 replace the DavidHome.Optimizely.JobLogger package reference with the CMS13 package. Both adapters use the DavidHome.Optimizely.JobLogger assembly and protected module.
 - Refresh the protected viewer ZIP and JobLogger assemblies when publishing over an older installation.
 - Deploy the protected viewer and native navigation, including authenticated notifications, with both adapters.
-- Publish the five packages as numbered betas from the release branch using NuGet.org Trusted Publishing.
+- Publish all seven packages as numbered betas from the release branch using NuGet.org Trusted Publishing.
 - Add package-specific descriptions and search tags, the shared DavidHome icon, MIT license metadata, and install instructions linked to the source revision.

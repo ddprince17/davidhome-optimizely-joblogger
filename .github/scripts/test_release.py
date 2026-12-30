@@ -70,7 +70,10 @@ class ReleaseTests(unittest.TestCase):
             release.main()
         upload.assert_not_called()
 
-    def test_five_exact_artifacts_are_required_after_download(self):
+    def test_all_seven_artifacts_are_required_after_download(self):
+        self.assertEqual(len(release.PACKAGE_IDS), 7)
+        self.assertIn("DavidHome.Optimizely.JobLogger.Contracts", release.PACKAGE_IDS)
+        self.assertIn("DavidHome.Optimizely.JobLogger.Models", release.PACKAGE_IDS)
         with tempfile.TemporaryDirectory() as directory:
             feed = Path(directory)
             files = []
@@ -82,7 +85,9 @@ class ReleaseTests(unittest.TestCase):
             manifest = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files).encode()
             (feed / "SHA256SUMS").write_bytes(manifest)
             digest = hashlib.sha256(manifest).hexdigest()
-            self.assertEqual(release.verified_files(feed, digest, VERSION), files)
+            verified = release.verified_files(feed, digest, VERSION)
+            self.assertCountEqual(verified, files)
+            self.assertEqual([path.name for path in verified], [f"{name}.{VERSION}.nupkg" for name in release.PACKAGE_IDS])
             with self.assertRaisesRegex(ValueError, "manifest"):
                 release.verified_files(feed, "0" * 64, VERSION)
             files[0].write_bytes(b"different")

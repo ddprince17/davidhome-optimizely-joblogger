@@ -23,7 +23,7 @@ Both web projects build the MVC models, controllers, views, assets and localizat
 
 ## Testing local package and browser changes
 
-By default the runner stages the current working tree, including edits, deletions and new nonignored source and test files. Each run builds the Monaco frontend once, packs Core, Azure Blob storage and the selected CMS adapters into a temporary NuGet feed, and publishes the web projects against those packages. Their publish output includes `modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip`.
+By default the runner stages the current working tree, including edits, deletions and new nonignored source and test files. Each run builds the Monaco frontend once, packs Models, Contracts, Core, Azure Blob storage and the selected CMS adapters into a temporary NuGet feed, and publishes the web projects against those packages. Their publish output includes `modules/_protected/DavidHome.Optimizely.JobLogger/DavidHome.Optimizely.JobLogger.zip`.
 
 Set `JOBLOGGER_SOURCE_REF` to build the production packages from a specific local commit. Set `JOBLOGGER_BROWSER_REF` to select a committed browser suite and its shared UI checks. The host project definitions and lifecycle scripts always come from the current checkout.
 
@@ -33,7 +33,7 @@ JOBLOGGER_BROWSER_REF=test/joblogger-viewer-browsers \
 tests/Alloy/run.sh all
 ```
 
-For packages already built locally, set `JOBLOGGER_FEED` to their absolute directory and `JOBLOGGER_PACKAGE_VERSION` to their common exact version. The feed must contain Core, Storage.AzureBlob and the selected adapter(s). JobLogger package IDs are mapped to that feed. The browser suite runs once per live host with `npm --prefix tests/browser run live -- --url <loopback-url> --cms <major>`.
+For packages already built locally, set `JOBLOGGER_FEED` to their absolute directory and `JOBLOGGER_PACKAGE_VERSION` to their common exact version. The feed must contain Models, Contracts, Core, Storage.AzureBlob and the selected adapter(s). JobLogger package IDs are mapped to that feed. The browser suite runs once per live host with `npm --prefix tests/browser run live -- --url <loopback-url> --cms <major>`.
 
 ## Fixture contract
 

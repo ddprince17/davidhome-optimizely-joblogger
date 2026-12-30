@@ -93,7 +93,7 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
           retention-days: 7
-      - name: Verify five packages, three fresh consumers and a CMS 13 beta upgrade
+      - name: Verify seven packages, CMS-free consumers, three CMS installs and a CMS 13 upgrade
         id: verify
         env:
           VERSION: ${{ steps.version.outputs.version }}

@@ -8,12 +8,14 @@ Install the package for the site's **CMS major version**. A CMS 12 site targetin
 
 | Site | Install | CMS dependency range |
 | --- | --- | --- |
-| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.29` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
-| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.29` | CMS MVC and UI Core 13.x |
+| CMS 12 on .NET 8 or .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS12 --version 0.1.0-beta.30` | CMS MVC 12.23.2+ and UI Core 12.17.0+, both below 13 |
+| CMS 13 on .NET 10 | `dotnet add package DavidHome.Optimizely.JobLogger.CMS13 --version 0.1.0-beta.30` | CMS MVC and UI Core 13.x |
 
-Both adapters provide the same assembly, namespaces, scheduled job base, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the three shared packages. Choose one adapter per application.
+Both adapters provide the same assembly, namespaces, scheduled job base, Azure provider dependency and protected viewer. Each release uses one version for the two adapters and the five shared packages. Choose one adapter per application.
 
-**Upgrading to beta.29.** Rebuild your jobs and services with the updated packages. Replace the non-generic `ReportScheduledJobBase` with `ReportScheduledJobBase<MyJob>` and inject `IJobLogger<MyJob>`, using the concrete job class for both type arguments. Keep the same type in helpers because `IJobLogger<TJob>` is now invariant. Code that previously injected `IJobExecution` or `JobExecutionContext` directly should use the typed logger's `Execution` property.
+**Upgrading from beta.29.** Update all JobLogger references to the same version. Core forwards the public contracts and models to their new assemblies. Namespaces stay the same. A class library that only uses the logger interfaces can replace its Core reference with Contracts.
+
+**Upgrading from beta.28 or earlier.** Rebuild your jobs and services with the updated packages. Replace the non-generic `ReportScheduledJobBase` with `ReportScheduledJobBase<MyJob>` and inject `IJobLogger<MyJob>`, using the concrete job class for both type arguments. Keep the same type in helpers because `IJobLogger<TJob>` is now invariant. Code that previously injected `IJobExecution` or `JobExecutionContext` directly should use the typed logger's `Execution` property.
 
 **Upgrading a CMS 13 site from beta.24 or beta.25.** Run `dotnet remove package DavidHome.Optimizely.JobLogger` in the CMS web project, then run the CMS 13 install command above. If you use Central Package Management, update the package ID in `Directory.Packages.props` as well. Align any direct JobLogger package references to the same version. Run `dotnet restore` and commit the refreshed `packages.lock.json` if your project uses locked restore. Service registration and viewer permissions stay the same.
 
@@ -23,7 +25,9 @@ For a local build, add the package directory to the site's NuGet configuration w
 
 | Package | Purpose |
 | --- | --- |
-| `DavidHome.Optimizely.JobLogger.Core` | Logging, execution scopes, templates, models, and storage contracts |
+| `DavidHome.Optimizely.JobLogger.Models` | Execution snapshots, outcomes, storage results, log entries and stream events |
+| `DavidHome.Optimizely.JobLogger.Contracts` | Typed logger, execution, storage, viewer link and telemetry interfaces. Includes Models. |
+| `DavidHome.Optimizely.JobLogger.Core` | Runtime logging, execution scopes, templates and service registration |
 | `DavidHome.Optimizely.JobLogger.Storage.AzureBlob` | Azure append blob persistence and cross-instance streaming |
 | `DavidHome.Optimizely.JobLogger.Telemetry.ApplicationInsights` | Optional Application Insights operation scopes using the application's existing telemetry client |
 
@@ -119,6 +123,20 @@ When handling `JobExecutionException` in code, use `OriginalException` to inspec
 
 A storage failure is reported separately and does not change the business outcome. If the first provider fails to initialize, the live link uses the first available provider. History offers links only for providers that saved output.
 
+### Libraries without CMS dependencies
+
+For a library that logs work on behalf of a scheduled job, install Contracts. A library reading reports can install Models alone. Both support plain .NET 8 and .NET 10. Neither requires ASP.NET Core, the JobLogger runtime, a storage SDK or an Optimizely package.
+
+```bash
+dotnet add package DavidHome.Optimizely.JobLogger.Contracts --version 0.1.0-beta.30
+```
+
+```bash
+dotnet add package DavidHome.Optimizely.JobLogger.Models --version 0.1.0-beta.30
+```
+
+Keep the concrete job and `ReportScheduledJobBase<TJob>` in the CMS-specific adapter. The host supplies the implementation through `AddDavidHomeJobLogger` or `AddJobLoggerCore`. An ordinary `ILogger<TService>` writes to the application's logging pipeline. To include a service's messages in the report, pass the job's logger into the operation or inject `IJobLogger<TJob>` using the job's type, as below.
+
 ### Reusable services
 
 To share a report with a service, register the service as an open generic and inject `IProductImportService<ProductImportJob>` into the job. The scoped logger uses the same job type throughout.
@@ -212,7 +230,7 @@ The provider reuses the `TelemetryClient` registered by your application's Appli
 
 Unhandled job exceptions are explicitly tracked by default. Set `DavidHome:JobLogger:ApplicationInsights:TrackExceptions` to false when your application's logging pipeline already tracks them, to avoid duplicate exception telemetry. `Enabled` defaults to true and `OperationNamePrefix` to `Scheduled job: `. Cancelled and interrupted runs have their own outcomes and are unsuccessful operations; expected cancellation is not tracked as an exception. Telemetry provider failures are logged through the normal logger and cannot override the job's business outcome.
 
-The Core package defines `IJobOperationProvider` and `IJobOperationScope` without an Application Insights dependency. Register your own provider with `AddOperationProvider<MyOperationProvider>()`. Its synchronous `StartOperation(JobRun)` creates the ambient context and returns a scope. `Complete(JobRun, Exception?)` receives the final outcome and original unhandled exception; `Dispose()` closes the operation. Providers are scoped, started in registration order, and completed/disposed in reverse order. Start and stop occur in the same async flow, allowing an implementation based on OpenTelemetry's `ActivitySource` or another operation system. The scheduled-job base class handles this lifecycle automatically.
+The Contracts package defines `IJobOperationProvider` and `IJobOperationScope` without an Application Insights dependency. Register your own provider with `AddOperationProvider<MyOperationProvider>()`. Its synchronous `StartOperation(JobRun)` creates the ambient context and returns a scope. `Complete(JobRun, Exception?)` receives the final outcome and original unhandled exception; `Dispose()` closes the operation. Providers are scoped, started in registration order, and completed/disposed in reverse order. Start and stop occur in the same async flow, allowing an implementation based on OpenTelemetry's `ActivitySource` or another operation system. The scheduled-job base class handles this lifecycle automatically.
 
 ### Azure storage and streaming
 
@@ -297,7 +315,7 @@ dotnet pack DavidHome.Optimizely.JobLogger.sln -c Release --no-build --no-restor
 python3 tests/packaging/verify.py artifacts/packages --migrate-from 0.1.0-beta.25
 ```
 
-The Python 3 package check expects one release in the specified directory. It verifies all five manifests, compares the bundled Monaco files with the frontend build, and restores three fresh web projects. With `--migrate-from` it also upgrades a CMS 13 project that already deployed the unsuffixed beta from NuGet.org. Each project builds, publishes and runs the compiled product import sample with the installed packages.
+The Python 3 package check expects one release in the specified directory. It verifies all seven manifests, compares the bundled Monaco files with the frontend build, runs plain .NET 8 and 10 consumers of Models and Contracts, and restores three fresh web projects. With `--migrate-from` it also upgrades a CMS 13 project that already deployed the unsuffixed beta from NuGet.org. Each web project builds, publishes and runs the compiled product import sample with the installed packages.
 
 Azure integration tests are opt-in. Start Azurite's blob service on an unused port, then run:
 
@@ -320,7 +338,7 @@ Run `tests/Alloy/run.sh all` for the real CMS matrix. It publishes the official 
 
 ## GitHub builds and releases
 
-Pull requests and branch pushes run the frontend, native unit and Azure tests, both Alloy sites, package consumers, CodeQL and secret detection. The workflow retains the verified five-package feed and TRX reports for seven days. Passing branch pushes publish those same files to NuGet.org. A passing default-branch push also creates a GitHub release at the tested commit using the repository changelog. Tag pushes do not start a workflow. [Release setup and retry rules](CONTRIBUTING.md#release-configuration)
+Pull requests and branch pushes run the frontend, native unit and Azure tests, both Alloy sites, package consumers, CodeQL and secret detection. The workflow retains the verified seven-package feed and TRX reports for seven days. Passing branch pushes publish those same files to NuGet.org. A passing default-branch push also creates a GitHub release at the tested commit using the repository changelog. Tag pushes do not start a workflow. [Release setup and retry rules](CONTRIBUTING.md#release-configuration)
 
 ## References
 

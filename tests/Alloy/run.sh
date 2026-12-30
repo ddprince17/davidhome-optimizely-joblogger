@@ -75,7 +75,7 @@ if [[ -z ${JOBLOGGER_FEED:-} ]]; then
     frontend="$work/source/src/$shared_project/Frontend"
     logged "$logs/packages.log" npm ci --prefix "$frontend" --no-audit --no-fund
     logged "$logs/packages.log" npm run --prefix "$frontend" build
-    projects=("$shared_project.Core" "$shared_project.Storage.AzureBlob")
+    projects=("$shared_project.Models" "$shared_project.Contracts" "$shared_project.Core" "$shared_project.Storage.AzureBlob")
     for major in "${majors[@]}"; do
         projects+=("$shared_project.CMS$major")
     done

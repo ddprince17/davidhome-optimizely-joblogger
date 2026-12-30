@@ -19,10 +19,11 @@ import zipfile
 NUMBER = r"(?:0|[1-9][0-9]*)"
 STABLE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 RELEASE_REF = "refs/heads/release/"
-PACKAGE_IDS = {
+# Publish the new identities and their prerequisites before packages that require them.
+PACKAGE_IDS = tuple(
     f"DavidHome.Optimizely.JobLogger.{suffix}"
-    for suffix in ("CMS12", "CMS13", "Core", "Storage.AzureBlob", "Telemetry.ApplicationInsights")
-}
+    for suffix in ("Models", "Contracts", "Core", "Storage.AzureBlob", "Telemetry.ApplicationInsights", "CMS12", "CMS13")
+)
 
 
 def push_kind(event, ref, default_branch, deleted=False):
@@ -85,8 +86,8 @@ def verified_files(feed, manifest_sha, version):
         files.append(path)
     if (len(files) != len(expected) or {p.name for p in files} != set(expected)
             or set(files) != set(feed.glob("*.nupkg"))):
-        raise ValueError("Expected exactly the five tested packages")
-    return files
+        raise ValueError(f"Expected exactly the {len(expected)} tested packages")
+    return [feed / filename for filename in expected]
 
 
 def github(method, path, data=None):

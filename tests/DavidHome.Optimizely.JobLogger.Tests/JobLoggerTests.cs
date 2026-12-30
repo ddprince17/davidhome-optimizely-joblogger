@@ -11,6 +11,28 @@ namespace DavidHome.Optimizely.JobLogger.Tests;
 [TestClass]
 public sealed class JobLoggerTests
 {
+    [TestMethod]
+    public void FormerCoreTypeNamesResolveToThePublicContractsAndModels()
+    {
+        var core = typeof(JobLoggerOptions).Assembly;
+        var contracts = typeof(IJobLogger<>).Assembly;
+        var models = typeof(JobRun).Assembly;
+        Assert.AreEqual("DavidHome.Optimizely.JobLogger.Contracts", contracts.GetName().Name);
+        Assert.AreEqual("DavidHome.Optimizely.JobLogger.Models", models.GetName().Name);
+        Type[] formerCoreTypes =
+        [
+            typeof(IJobLogger), typeof(IJobLogger<>), typeof(IJobExecution), typeof(IJobLogUrlProvider),
+            typeof(IJobLogStorage), typeof(IJobLogWriter), typeof(IJobOperationProvider), typeof(IJobOperationScope),
+            typeof(JobRunOutcome), typeof(JobStorageResult), typeof(JobRun), typeof(JobLogEntry),
+            typeof(JobLogStreamEvent), typeof(JobRunPage), typeof(JobLogJson)
+        ];
+        foreach (var type in formerCoreTypes)
+        {
+            Assert.AreNotSame(core, type.Assembly);
+            Assert.AreSame(type, core.GetType(type.FullName!, throwOnError: true));
+        }
+    }
+
     internal static ServiceProvider CreateServices(params IJobLogStorage[] storages)
     {
         var services = new ServiceCollection();
