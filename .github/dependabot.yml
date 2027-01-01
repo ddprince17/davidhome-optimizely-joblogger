@@ -1,7 +1,18 @@
 version: 2
+
+# The public Optimizely feed redirects to a separate package host.
+registries:
+  optimizely-api:
+    type: nuget-feed
+    url: https://api.nuget.optimizely.com/v3/index.json
+  optimizely-packages:
+    type: nuget-feed
+    url: https://nuget.optimizely.com/v3/index.json
+
 updates:
   - package-ecosystem: "nuget"
     directory: "/"
+    registries: ["optimizely-api", "optimizely-packages"]
     schedule:
       interval: "weekly"
     groups:
