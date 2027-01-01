@@ -8,16 +8,16 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "monaco-editor": "0.57.0"
+    "monaco-editor": "0.58.0"
   },
   "overrides": {
     "dompurify": "3.4.16"
   },
   "devDependencies": {
-    "css-loader": "7.1.2",
-    "mini-css-extract-plugin": "2.10.0",
+    "css-loader": "7.1.5",
+    "mini-css-extract-plugin": "2.10.2",
     "monaco-editor-webpack-plugin": "7.1.1",
-    "webpack": "5.104.1",
+    "webpack": "5.114.5",
     "webpack-cli": "6.0.1"
   }
 }
